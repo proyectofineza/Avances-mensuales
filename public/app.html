@@ -138,8 +138,25 @@
                   <td class="r" id="tot-real" data-label="Venta acumulada"></td>
                   <td class="r" id="tot-av" data-label="Avance"></td>
                 </tr>
+                <tr class="fijos-tot" id="fila-fijos-tot" hidden>
+                  <td class="t-titulo">Total con ingresos fijos</td>
+                  <td class="r" data-label="Objetivo mensual" id="tot-obj-f"></td>
+                  <td class="r" id="tot-real-f" data-label="Ingreso acumulado"></td>
+                  <td class="r" id="tot-av-f" data-label="Avance"></td>
+                </tr>
               </tfoot>
             </table>
+          </div>
+
+          <div class="pesos-box">
+            <div class="card-head" style="margin-bottom:10px">
+              <div>
+                <h3>Ingresos fijos del mes</h3>
+                <p class="muted small">Lo que se cobra todos los meses por un valor fijo. Suma al ingreso total, al avance y a la proyección, pero <b>no al objetivo</b> ni a ninguna unidad. Cuenta completo desde el día 1 y pasa solo al mes siguiente.</p>
+              </div>
+              <button class="btn btn-sm" type="button" id="btn-fijo-agregar">Agregar ingreso</button>
+            </div>
+            <div id="fijos-lista"></div>
           </div>
         </div>
 

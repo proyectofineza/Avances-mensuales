@@ -132,7 +132,7 @@ export default handler(async (req) => {
       const ayer = new Date(`${hoy}T12:00:00Z`);
       ayer.setUTCDate(ayer.getUTCDate() - 1);
       const corteAyer = ayer.toISOString().slice(0, 10);
-      draft = normalizarReporte({ corte: corteAyer.startsWith(mes) ? corteAyer : `${mes}-01`, pesos: draft.pesos, comp: draft.comp });
+      draft = normalizarReporte({ corte: corteAyer.startsWith(mes) ? corteAyer : `${mes}-01`, pesos: draft.pesos, comp: draft.comp, fijos: draft.fijos });
     }
     draft.obj = Object.fromEntries(UNIDADES_OBJ.map((id) => [id, sugerido.valores[id]]));
 

@@ -1,6 +1,6 @@
 // Vista "Cargar ventas" (admin): formulario del reporte, borrador, publicación y avisos de Teams.
 import * as API from '../api.js';
-import { UNIDADES, IDS, DIAS_SEMANA, PESOS_MINORISTA, calcularReporte, normalizarEspeciales, diasOperativos, diasUnidad, normalizarReporte, validarReporte, mesAnterior, mismoMesAnioAnterior, fmtMiles, fmtPct, fmtFecha, fmtDiaMes, fmtFechaHora, nombreMes, hoyAsuncion, ultimoDiaDelMes, esUltimoDiaDelMes } from '../calc.js';
+import { UNIDADES, IDS, DIAS_SEMANA, PESOS_MINORISTA, calcularReporte, normalizarEspeciales, diasOperativos, diasUnidad, normalizarReporte, validarReporte, mesAnterior, mismoMesAnioAnterior, fmtMiles, fmtPct, fmtFecha, fmtDiaMes, fmtFechaHora, nombreMes, hoyAsuncion, ultimoDiaDelMes, esUltimoDiaDelMes, sumaFijos, MAX_FIJOS } from '../calc.js';
 import { resumirMes, pesoSemana, ultimoDiaCompleto } from '../sucursales.js';
 import { $, CAL_CORTO, DIA_CORTO, esc, handleError, showMsg, showNotice, state, sumarDias, wdDe } from './comun.js';
 
@@ -108,11 +108,32 @@ export function setupVentas() {
     onDraftChange();
   });
 
+  // Ingresos fijos
+  $('btn-fijo-agregar').addEventListener('click', () => {
+    if (state.draft.fijos.length >= MAX_FIJOS) return;
+    state.draft.fijos.push({ nombre: '', monto: 0 });
+    fillFijos();
+    $('fijos-lista').querySelector(`[data-fijo="nombre"][data-i="${state.draft.fijos.length - 1}"]`)?.focus();
+    onDraftChange();
+  });
+  $('fijos-lista').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-fijo-borrar]');
+    if (!b) return;
+    state.draft.fijos.splice(Number(b.dataset.fijoBorrar), 1);
+    fillFijos();
+    onDraftChange();
+  });
+
   $('view-ventas').addEventListener('input', (e) => {
     const el = e.target;
     const id = el.dataset.id;
     const numero = () => Number(el.value.replace(/\D/g, '')) || 0;
-    if (el.dataset.peso) {
+    if (el.dataset.fijo) {
+      const x = state.draft.fijos[Number(el.dataset.i)];
+      if (!x) return;
+      if (el.dataset.fijo === 'monto') { formatearInput(el); x.monto = numero(); }
+      else x.nombre = el.value.slice(0, 40);
+    } else if (el.dataset.peso) {
       el.value = el.value.replace(/[^\d,.]/g, '');
       state.draft.pesos[el.dataset.peso] = Number(el.value.replace(',', '.')) || 0;
     } else if (el.dataset.campo) {
@@ -336,7 +357,25 @@ export function fillVentasForm() {
   fillDias();
   fillPesos();
   fillEspeciales();
+  fillFijos();
   updateVentasCalc();
+}
+
+export function fillFijos() {
+  const lista = state.draft.fijos || [];
+  $('btn-fijo-agregar').disabled = lista.length >= MAX_FIJOS;
+  $('fijos-lista').innerHTML = lista.length ? `
+    <div class="table-wrap"><table class="esp-tabla fijos-tabla">
+      <thead><tr><th>Empresa o concepto</th><th class="r">Monto mensual (Gs.)</th><th></th></tr></thead>
+      <tbody>${lista.map((x, i) => `
+        <tr>
+          <td><input data-fijo="nombre" data-i="${i}" maxlength="40" value="${esc(x.nombre)}" placeholder="Ej.: Reciglass" aria-label="Nombre del ingreso fijo ${i + 1}"></td>
+          <td class="r"><input class="num" inputmode="numeric" data-fijo="monto" data-i="${i}" value="${x.monto ? fmtMiles(x.monto) : ''}" aria-label="Monto mensual de ${esc(x.nombre || `el ingreso ${i + 1}`)}"></td>
+          <td class="r"><button class="btn btn-sm" type="button" data-fijo-borrar="${i}" aria-label="Quitar ${esc(x.nombre || `el ingreso ${i + 1}`)}">Quitar</button></td>
+        </tr>`).join('')}</tbody>
+    </table></div>
+    <p class="muted small" id="fijos-suma" style="margin:8px 0 0"></p>`
+    : '<p class="muted small" style="margin:0">No hay ingresos fijos cargados.</p>';
 }
 
 export function fillEspeciales() {
@@ -435,6 +474,13 @@ export function updateVentasCalc() {
   $('tot-obj').textContent = fmtMiles(suma(d.obj, IDS));
   $('tot-real').textContent = fmtMiles(suma(d.real, IDS));
   $('tot-av').textContent = pct(suma(d.real, IDS), suma(d.obj, IDS));
+  const fijos = sumaFijos(d.fijos);
+  $('fila-fijos-tot').hidden = !(fijos > 0);
+  $('tot-obj-f').textContent = fmtMiles(suma(d.obj, IDS));
+  $('tot-real-f').textContent = fmtMiles(suma(d.real, IDS) + fijos);
+  $('tot-av-f').textContent = pct(suma(d.real, IDS) + fijos, suma(d.obj, IDS));
+  const fs = $('fijos-suma');
+  if (fs) fs.innerHTML = fijos > 0 ? `Suman <b>${fmtMiles(fijos)}</b> por mes${suma(d.obj, IDS) > 0 ? `: ${fmtPct(fijos / suma(d.obj, IDS))} del objetivo` : ''}.` : '';
 
   for (const u of UNIDADES) {
     const x = diasUnidad(d, u);

@@ -362,7 +362,39 @@ function comparar(c, ant, aa) {
   c.varAa = aa > 0 ? c.proyeccion / aa - 1 : null;
 }
 
-// Cálculo completo a partir de { corte, obj, real, dias?, comp? }.
+// Ingresos fijos: montos que se cobran todos los meses por un valor fijo (alquileres, servicios a
+// otras empresas). Suman a la venta total, al avance y a la proyección (completos desde el día 1),
+// pero no al objetivo ni a ninguna unidad. Un reporte sin la lista, de diciembre 2026 en adelante,
+// arranca con los iniciales; los meses anteriores no tenían.
+export const FIJOS_INICIALES = [{ nombre: 'Reciglass', monto: 146000000 }, { nombre: 'Pluma', monto: 85000000 }];
+export const FIJOS_DESDE = '2026-12';
+export const MAX_FIJOS = 20;
+export function normalizarFijos(src, corte) {
+  if (!Array.isArray(src)) return String(corte || '') >= FIJOS_DESDE ? FIJOS_INICIALES.map((x) => ({ ...x })) : [];
+  return src.map((x) => ({
+    nombre: String(x?.nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 40),
+    monto: Math.max(Math.round(Number(x?.monto) || 0), 0),
+  })).filter((x) => x.monto > 0).slice(0, MAX_FIJOS);
+}
+export const sumaFijos = (fijos) => (fijos || []).reduce((s, x) => s + (Number(x.monto) || 0), 0);
+
+// Suma los ingresos fijos al total. ventas / proyeccionVentas quedan solo con las ventas.
+// Promedio por día sigue siendo de ventas; lo necesario por día baja porque los fijos achican el faltante.
+function sumarFijos(t, fijos) {
+  t.ventas = t.real;
+  t.proyeccionVentas = t.proyeccion;
+  t.fijos = fijos;
+  if (!(fijos > 0)) return t;
+  t.real += fijos;
+  t.proyeccion += fijos;
+  t.avance = t.objetivo > 0 ? t.real / t.objetivo : 0;
+  t.proyeccionPct = t.objetivo > 0 ? t.proyeccion / t.objetivo : 0;
+  t.faltante = Math.max(t.objetivo - t.real, 0);
+  t.necesarioDia = t.diasRestantes > 0 ? t.faltante / t.diasRestantes : 0;
+  return t;
+}
+
+// Cálculo completo a partir de { corte, obj, real, dias?, comp?, fijos? }.
 export function calcularReporte(data) {
   const corte = data.corte;
   const manual = data.dias?.modo === 'manual';
@@ -378,8 +410,11 @@ export function calcularReporte(data) {
   const baratote = agregado([unidades.may, unidades.min], corte, manual, esp);
   comparar(baratote, suma(ant, ['may', 'min']), suma(aa, ['may', 'min']));
   const total = agregado(Object.values(unidades), corte, manual, esp);
+  // La comparativa es solo de ventas: los meses anteriores no tienen los ingresos fijos.
   comparar(total, suma(ant, IDS), suma(aa, IDS));
-  return { corte, manual, especiales: esp, unidades, baratote, total };
+  const fijos = normalizarFijos(data.fijos, corte);
+  sumarFijos(total, sumaFijos(fijos));
+  return { corte, manual, especiales: esp, unidades, baratote, total, fijos };
 }
 
 // Deja un reporte con la forma esperada (montos enteros ≥ 0, días 0–31).
@@ -391,14 +426,16 @@ export function normalizarReporte(src = {}) {
   const dia = (v) => Math.min(Math.max(Math.round(Number(v) || 0), 0), 31);
   const dias = { modo: src.dias?.modo === 'manual' ? 'manual' : 'auto' };
   for (const id of IDS) dias[id] = { mes: dia(src.dias?.[id]?.mes), curso: dia(src.dias?.[id]?.curso) };
+  const corte = parseCorte(src.corte) ? src.corte : '';
   return {
-    corte: parseCorte(src.corte) ? src.corte : '',
+    corte,
     obj: montos(src.obj),
     real: montos(src.real),
     dias,
     pesos: normalizarPesos(src.pesos),
     especiales: normalizarEspeciales(src.especiales),
     comp: { ant: montos(src.comp?.ant), aa: montos(src.comp?.aa) },
+    fijos: normalizarFijos(src.fijos, corte),
   };
 }
 

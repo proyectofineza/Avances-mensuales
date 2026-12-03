@@ -600,6 +600,7 @@ tfoot td { border-top: 1px solid var(--vidrio-borde-2); border-bottom: 0; font-w
 .proy-amount { font-size: 54px; font-weight: 800; line-height: 1.05; margin: 6px 0 12px; letter-spacing: -.03em; }
 .proy-state { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--text-2); font-size: 14px; }
 .proy-brecha { margin: 14px 0 4px; font-size: 16px; }
+.proy-fijos { margin: 8px 0 0; font-size: 13px; color: var(--text-2); }
 .proy-ritmo { margin: 0; font-size: 14px; color: var(--text-2); }
 .proy-ritmo b { color: var(--text); font-weight: 700; }
 .hl-ok { color: var(--pos); }

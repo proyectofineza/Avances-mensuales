@@ -143,6 +143,24 @@ try {
       assert.ok((await textoDe(admin, sel)).length > 40, 'la pantalla quedó vacía');
     });
   }
+  await prueba(admin, 'admin · ingresos fijos en Cargar ventas y en el Dashboard', async () => {
+    // Los datos de prueba son del mes en curso (diciembre 2026 o después): arrancan con Reciglass y Pluma.
+    await irA(admin, '#ventas');
+    assert.equal(await admin.eval(`document.querySelectorAll('#fijos-lista tbody tr').length`), 2);
+    assert.ok(await visible(admin, '#fila-fijos-tot'), 'falta la fila del total con ingresos fijos');
+    const real = Number((await textoDe(admin, '#tot-real')).replace(/\D/g, ''));
+    const conFijos = Number((await textoDe(admin, '#tot-real-f')).replace(/\D/g, ''));
+    assert.equal(conFijos - real, 231000000);
+    assert.equal(await textoDe(admin, '#tot-obj-f'), await textoDe(admin, '#tot-obj'), 'el objetivo no tiene que cambiar');
+    await admin.eval(`document.getElementById('btn-fijo-agregar').click()`);
+    assert.equal(await admin.eval(`document.querySelectorAll('#fijos-lista tbody tr').length`), 3);
+    await admin.eval(`document.querySelector('[data-fijo-borrar="2"]').click()`);
+    assert.equal(await admin.eval(`document.querySelectorAll('#fijos-lista tbody tr').length`), 2);
+    await irA(admin, '#dashboard');
+    assert.match(await textoDe(admin, '#dash .kpis'), /Ingreso acumulado/i);
+    assert.match(await textoDe(admin, '.proy-fijos'), /ingresos fijos Gs\. 231 M \(Reciglass, Pluma\)/);
+    assert.match(await textoDe(admin, '.donut-legend'), /Ingresos fijos/);
+  });
   await prueba(admin, 'admin · objetivo anual: guardar el crecimiento', async () => {
     await irA(admin, '#anual');
     assert.match(await textoDe(admin, '.an-meta'), /Objetivo anual \d{4}/);

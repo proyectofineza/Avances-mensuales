@@ -548,6 +548,12 @@ Cargar las variables de entorno antes del primer deploy. Probar localmente con `
 - Aparte (desplegable): las que todavía no llegan al piso en lo vendido pero al ritmo que van lo pasan. Incluye las sucursales del listado maestro sin venta en el mes solo si vendieron el mes anterior (las que tampoco vendieron el mes anterior se toman como cerradas aunque no estén marcadas); no incluye las marcadas como cerradas ni CENTRAL. Si la primera venta del mes es después del día 3 y no tiene historial, se marca "Desde el dd/mm" (la proyección la subestima).
 - El número de la pestaña es la cantidad que proyecta cerrar por debajo; el panel de la sucursal muestra "Bajo la lupa: proyecta …". Exporta a Excel, PDF y Compartir. Cálculo en `bajoLaLupa` (`public/js/sucursales.js`).
 
+### 12.39 Ingresos fijos del mes
+- Cobros mensuales de valor fijo que no son venta de ninguna unidad (desde diciembre 2026: **Reciglass 146 M** y **Pluma 85 M**). Se cargan en Cargar ventas → **Ingresos fijos del mes** (agregar, cambiar monto, quitar; hasta 20) y forman parte del reporte (`fijos: [{ nombre, monto }]`), así que pasan solos al mes siguiente.
+- Suman al **total** (ingreso acumulado, avance, proyección al cierre, faltante y necesario por día), **completos desde el día 1** (no se proyectan por días). **No suman al objetivo** ni a Baratote, Fineglass o Fineboats. El promedio por día sigue siendo solo de ventas.
+- La comparativa con el mes anterior y el año anterior es **solo de ventas** (esos meses no tenían los fijos); el Comparativo anual y el objetivo anual también siguen solo con ventas.
+- Un reporte sin la lista con corte de diciembre 2026 en adelante toma los iniciales (`FIJOS_INICIALES`); los anteriores no tienen. Dashboard: KPI "Ingreso acumulado" (ventas + fijos), línea debajo de la proyección y tramo gris en la composición y la evolución. Cálculo en `calcularReporte` (`public/js/calc.js`).
+
 ## 13. Fuera de alcance (por ahora)
 - Integración automática con el sistema de ventas (la carga es manual).
 - Objetivos por comercial individual.

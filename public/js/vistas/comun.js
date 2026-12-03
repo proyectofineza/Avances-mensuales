@@ -17,6 +17,7 @@ export const COLOR = {
   fgl: tono('var(--c-fgl)'),
   fbt: tono('var(--c-fbt)'),
   total: tono('var(--text)'),
+  fijos: tono('#94A3B8'), // ingresos fijos: gris neutro, no es una unidad
 };
 
 // Íconos de línea para los indicadores (mismo trazo que el menú).

@@ -130,7 +130,8 @@ export function evolucionHtml() {
     const tramos = IDS.map((id) => {
       const part = t.real > 0 ? (r.unidades[id].real / t.real) * 100 : 0;
       return `<div style="height:${part.toFixed(2)}%;background:${COLOR[id].fuerte}" title="${r.unidades[id].nombre} ${fmtMillones(r.unidades[id].real)}"></div>`;
-    }).join('');
+    }).join('') + (t.fijos > 0 && t.real > 0
+      ? `<div style="height:${(t.fijos / t.real * 100).toFixed(2)}%;background:${COLOR.fijos.fuerte}" title="Ingresos fijos ${fmtMillones(t.fijos)}"></div>` : '');
     return `
     <div class="col${i === evol.length - 1 ? ' last' : ''}">
       <div class="col-stack" style="height:${h.toFixed(2)}%">${tramos}</div>
@@ -139,7 +140,8 @@ export function evolucionHtml() {
     </div>`;
   }).join('');
   const labels = evol.map((e) => `<span>${fmtDiaMes(e.corte)}</span>`).join('');
-  const leyenda = UNIDADES.map((u) => `<span><i class="sw" style="background:${COLOR[u.id].fuerte}"></i>${esc(u.nombre)}</span>`).join('');
+  const leyenda = UNIDADES.map((u) => `<span><i class="sw" style="background:${COLOR[u.id].fuerte}"></i>${esc(u.nombre)}</span>`).join('')
+    + (evol.some((e) => e.r.total.fijos > 0) ? `<span><i class="sw" style="background:${COLOR.fijos.fuerte}"></i>Ingresos fijos</span>` : '');
   return `
     <div class="card">
       <h2>Evolución del avance total</h2>
@@ -160,7 +162,7 @@ export function composicionHtml(r) {
     const desde = acc;
     acc += t.real > 0 ? (r.unidades[u.id].real / t.real) * 100 : 0;
     return `${COLOR[u.id].fuerte} ${desde.toFixed(2)}% ${acc.toFixed(2)}%`;
-  }).join(', ');
+  }).concat(t.fijos > 0 && t.real > 0 ? [`${COLOR.fijos.fuerte} ${acc.toFixed(2)}% 100%`] : []).join(', ');
   const fondo = t.real > 0 ? `conic-gradient(${stops})` : 'var(--track)';
   const part = (v) => (t.real > 0 ? fmtPct(v / t.real) : '—');
   // color puede ser una lista (Baratote muestra los colores de sus dos canales).
@@ -172,12 +174,12 @@ export function composicionHtml(r) {
     </li>`;
   return `
     <div class="card">
-      <h2>Composición de la venta</h2>
-      <p class="muted small" style="margin:4px 0 0">Venta acumulada al corte por unidad y canal.</p>
+      <h2>Composición ${t.fijos > 0 ? 'del ingreso' : 'de la venta'}</h2>
+      <p class="muted small" style="margin:4px 0 0">${t.fijos > 0 ? 'Ingreso acumulado al corte por unidad y canal, más los ingresos fijos del mes.' : 'Venta acumulada al corte por unidad y canal.'}</p>
       <div class="donut-wrap">
         <div class="donut-box">
           <div class="donut" style="background:${fondo}"></div>
-          <div class="donut-hole"><strong data-contar>${fmtMillones(t.real)}</strong><span>venta total</span></div>
+          <div class="donut-hole"><strong data-contar>${fmtMillones(t.real)}</strong><span>${t.fijos > 0 ? 'ingreso total' : 'venta total'}</span></div>
         </div>
         <ul class="donut-legend">
           ${item('Baratote', r.baratote.real, [COLOR.may.fuerte, COLOR.min.fuerte])}
@@ -185,6 +187,8 @@ export function composicionHtml(r) {
           ${item('Minorista', r.unidades.min.real, COLOR.min.fuerte, true)}
           ${item('Fineglass', r.unidades.fgl.real, COLOR.fgl.fuerte)}
           ${item('Fineboats', r.unidades.fbt.real, COLOR.fbt.fuerte)}
+          ${t.fijos > 0 ? item('Ingresos fijos', t.fijos, COLOR.fijos.fuerte) : ''}
+          ${r.fijos.filter((x) => x.monto > 0).map((x) => item(x.nombre || 'Sin nombre', x.monto, COLOR.fijos.fuerte, true)).join('')}
         </ul>
       </div>
     </div>`;
@@ -208,7 +212,8 @@ export function comparativaHtml(r, corte) {
     { nombre: 'Minorista', c: r.unidades.min, color: COLOR.min, clase: 'sub' },
     { nombre: 'Fineglass', c: r.unidades.fgl, color: COLOR.fgl, clase: '' },
     { nombre: 'Fineboats', c: r.unidades.fbt, color: COLOR.fbt, clase: '' },
-    { nombre: 'Total', c: t, color: COLOR.total, clase: 'total' },
+    // Los meses anteriores no tienen los ingresos fijos: el total se compara solo con ventas.
+    { nombre: t.fijos > 0 ? 'Total ventas' : 'Total', c: t.fijos > 0 ? { ...t, proyeccion: t.proyeccionVentas } : t, color: COLOR.total, clase: 'total' },
   ];
   const fila = ({ nombre, c, color, clase }) => {
     const max = Math.max(c.proyeccion, c.ant, c.aa, 1);
@@ -232,7 +237,7 @@ export function comparativaHtml(r, corte) {
   return `
     <div class="card">
       <h2>Comparativa de la proyección</h2>
-      <p class="muted small" style="margin:4px 0 0">Proyección al cierre de ${esc(nombreMes(corte))} vs ${esc(lblAnt)} (mes anterior) y ${esc(lblAa)} (año anterior).</p>
+      <p class="muted small" style="margin:4px 0 0">Proyección al cierre de ${esc(nombreMes(corte))} vs ${esc(lblAnt)} (mes anterior) y ${esc(lblAa)} (año anterior).${t.fijos > 0 ? ' Solo ventas, sin los ingresos fijos.' : ''}</p>
       <div class="cmp-kpis">
         <div><span>vs ${esc(lblAnt)}</span>${varHtml(t.varAnt)}</div>
         <div><span>vs ${esc(lblAa)}</span>${varHtml(t.varAa)}</div>
@@ -275,6 +280,7 @@ export function proyeccionHtml(r, corte) {
           <span class="proy-label">Proyección al cierre · ${esc(nombreMes(corte))}</span>
           <div class="proy-amount" data-contar>${fmtMillones(t.proyeccion)}</div>
           <div class="proy-state"><span class="chip ${est.clase}">${est.texto}</span><span>Objetivo ${fmtMillones(t.objetivo)}</span></div>
+          ${t.fijos > 0 ? `<p class="proy-fijos">Ventas ${fmtMillones(t.proyeccionVentas)} + ingresos fijos ${fmtMillones(t.fijos)} (${esc(r.fijos.map((x) => x.nombre || 'sin nombre').join(', '))})</p>` : ''}
           <p class="proy-brecha">${brechaTxt}</p>
           <p class="proy-ritmo">Para llegar hacen falta <b>${fmtMillones(t.necesarioDia)}</b> por día · hoy el promedio es <b>${fmtMillones(t.promedioDia)}</b> por día</p>
         </div>
@@ -606,9 +612,9 @@ export function renderDashboard() {
 
     <div class="kpis">
       <div class="card kpi" style="--acento:var(--c-fbt)">
-        <div class="kpi-top">${icono('venta')}<span class="kpi-label">Venta acumulada</span></div>
+        <div class="kpi-top">${icono('venta')}<span class="kpi-label">${t.fijos > 0 ? 'Ingreso acumulado' : 'Venta acumulada'}</span></div>
         <span class="kpi-value" data-contar>${fmtMillones(t.real)}</span>
-        <span class="kpi-sub">Al corte del ${fmtFecha(p.corte)}</span>
+        <span class="kpi-sub">${t.fijos > 0 ? `Ventas ${fmtMillones(t.ventas)} + fijos ${fmtMillones(t.fijos)} · al ${fmtFecha(p.corte)}` : `Al corte del ${fmtFecha(p.corte)}`}</span>
       </div>
       <div class="card kpi" style="--acento:var(--c-fgl)">
         <div class="kpi-top">${icono('objetivo')}<span class="kpi-label">Objetivo del mes</span></div>
