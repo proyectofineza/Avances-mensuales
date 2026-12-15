@@ -273,6 +273,10 @@ try {
     assert.match(await textoDe(suc, '#tk-permiso-aviso'), /No cumple los 15 días/);
     await suc.eval(`(() => { const f = document.getElementById('tk-nuevo-form'); f.desde.value = ${dia(20)}; f.desde.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     assert.match(await textoDe(suc, '#tk-permiso-aviso'), /Cumple los 15 días/);
+    // Heladeras: pide el código de la heladera (obligatorio).
+    await suc.eval(`document.querySelector('#tk-nuevo-form input[name="area"][value="heladeras"]').click()`);
+    assert.ok(await visible(suc, '[data-extra="heladeras"] input[name="codigo"]'), 'falta el código de la heladera');
+    assert.equal(await visible(suc, '[data-extra="rrhh"]'), false, 'los datos del permiso siguen a la vista');
     await suc.eval(`(async () => {
       const f = document.getElementById('tk-nuevo-form');
       f.querySelector('input[name="area"][value="informatica"]').click();

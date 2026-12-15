@@ -207,6 +207,7 @@ export function tarjetaTicket(t, { area, reabierto = false, origen } = {}) {
           { title: 'Reporta', value: `${t.reporta}${t.contacto ? ` · ${t.contacto}` : ''}` },
           { title: 'Número', value: t.numero },
           ...(t.marca ? [{ title: 'Marca', value: t.marca }] : []),
+      ...(t.codigo ? [{ title: 'Código', value: t.codigo }] : []),
           ...(t.permiso ? [
             { title: 'Permiso para', value: `${t.permiso.persona} · ${t.permiso.desde.split('-').reverse().join('/')}${t.permiso.hasta !== t.permiso.desde ? ` al ${t.permiso.hasta.split('-').reverse().join('/')}` : ''}` },
             { title: 'Anticipación', value: `${t.permiso.diasAntes} días · ${t.permiso.cumple ? 'cumple' : 'NO cumple'} los 15 días` },

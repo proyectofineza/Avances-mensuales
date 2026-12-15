@@ -92,7 +92,7 @@ function filtrar(tickets) {
     if (filtros.prio && t.prioridad !== filtros.prio) return false;
     if (filtros.marca && t.marca !== filtros.marca) return false;
     if (filtros.mios && t.asignado?.ci !== yo) return false;
-    if (q && !`${t.numero} ${t.titulo} ${t.sucursal} ${t.reporta} ${t.descripcion} ${t.marca || ''} ${t.permiso?.persona || ''}`.toLowerCase().includes(q)) return false;
+    if (q && !`${t.numero} ${t.titulo} ${t.sucursal} ${t.reporta} ${t.descripcion} ${t.marca || ''} ${t.codigo || ''} ${t.permiso?.persona || ''}`.toLowerCase().includes(q)) return false;
     return true;
   });
 }

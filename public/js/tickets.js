@@ -5,7 +5,7 @@
 // Áreas iniciales: se editan desde el portal (Tickets → Configurar áreas). Cada área numera sus tickets
 // en forma correlativa con su prefijo (ELE-0001, ELE-0002…). Dos áreas tienen datos propios:
 //   rrhh      → solicitud de permiso: persona, desde, hasta y aviso de los 15 días de anticipación
-//   heladeras → marca de la heladera (lista de marcas que se va agregando desde Tickets → Marcas)
+//   heladeras → marca y código de la heladera (lista de marcas que se va agregando desde Tickets → Marcas)
 export const AREA_PERMISO = 'rrhh';
 export const AREA_MARCA = 'heladeras';
 export const AREAS_INICIALES = [
@@ -16,7 +16,7 @@ export const AREAS_INICIALES = [
   { id: 'informatica', prefijo: 'INF', nombre: 'Informática', descripcion: 'PC, impresora, internet, sistema', activa: true },
   { id: 'auditoria', prefijo: 'AUD', nombre: 'Auditoría', descripcion: 'Problemas de auditoría, inventario, diferencias', activa: true },
   { id: 'pos', prefijo: 'POS', nombre: 'POS Dinelco o Bancard', descripcion: 'Terminales de cobro con tarjeta o QR', activa: true },
-  { id: 'heladeras', prefijo: 'HEL', nombre: 'Heladeras', descripcion: 'Heladeras y exhibidoras de frío (elegí la marca)', activa: true },
+  { id: 'heladeras', prefijo: 'HEL', nombre: 'Heladeras', descripcion: 'Heladeras y exhibidoras de frío (marca y código)', activa: true },
 ];
 export const DIAS_ANTICIPACION = 15; // los permisos se piden con al menos estos días de anticipación
 export const MAX_MARCAS = 40;
@@ -61,6 +61,9 @@ const prefijoDe = (p, nombre) => {
   return x.length >= 2 ? x : (limpio(nombre).slice(0, 3).padEnd(2, 'X'));
 };
 export const limpiarMarca = (s) => limpiar(s, 30);
+// Código de la heladera (el de su etiqueta): hasta 20 caracteres, en mayúscula.
+export const MAX_CODIGO = 20;
+export const limpiarCodigo = (s) => limpiar(s, MAX_CODIGO).toUpperCase();
 
 // Configuración válida: áreas (id y prefijo únicos, nombre obligatorio), plazos en horas (1 a 720) y marcas de heladeras.
 export function normalizarConfig(src = {}) {
@@ -131,10 +134,15 @@ export function validarNuevo(body, config, hoy) {
     extra.permiso = { persona, desde, hasta, dias: diasEntre(desde, hasta) + 1, ...anticipacion(hoy, desde), pedido: hoy };
     if (titulo.length < 4) titulo = limpiar(`Permiso de ${persona}`, MAX_TITULO);
   }
-  if (area.id === AREA_MARCA && config.marcas.length) {
-    const marca = config.marcas.find((m) => m.toLowerCase() === limpiarMarca(body?.marca).toLowerCase());
-    if (!marca) return { error: 'Elegí la marca de la heladera.' };
-    extra.marca = marca;
+  if (area.id === AREA_MARCA) {
+    if (config.marcas.length) {
+      const marca = config.marcas.find((m) => m.toLowerCase() === limpiarMarca(body?.marca).toLowerCase());
+      if (!marca) return { error: 'Elegí la marca de la heladera.' };
+      extra.marca = marca;
+    }
+    const codigo = limpiarCodigo(body?.codigo);
+    if (!codigo) return { error: 'Poné el código de la heladera (está en su etiqueta).' };
+    extra.codigo = codigo;
   }
   if (titulo.length < 4) return { error: 'Escribí en pocas palabras qué pasa (ej.: Heladera de lácteos no enfría).' };
   const prioridad = PRIORIDAD[body?.prioridad] ? body.prioridad : null;

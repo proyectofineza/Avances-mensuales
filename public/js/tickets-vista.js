@@ -38,7 +38,7 @@ export function avisoPermisoHtml(p, verbo = 'Se pidió') {
     : `<div class="tk-permiso-aviso mal" role="status"><b>No cumple</b> los ${DIAS_ANTICIPACION} días de anticipación: ${verbo.toLowerCase()} con ${d}. RRHH lo revisa igual, pero puede no aprobarlo.</div>`;
 }
 
-// Datos propios del área: permiso (persona, fechas, anticipación) o marca de la heladera.
+// Datos propios del área: permiso (persona, fechas, anticipación) o marca y código de la heladera.
 export function datosAreaHtml(t) {
   if (t.permiso) {
     const p = t.permiso;
@@ -46,13 +46,15 @@ export function datosAreaHtml(t) {
       <div><span>Fechas</span><strong>${fechaCorta(p.desde)}${p.hasta !== p.desde ? ` al ${fechaCorta(p.hasta)}` : ''}</strong><small>${p.dias} día${p.dias === 1 ? '' : 's'}</small></div></div>
       ${avisoPermisoHtml(p)}`;
   }
-  if (t.marca) return `<div class="tk-extra"><div><span>Marca de la heladera</span><strong>${esc(t.marca)}</strong></div></div>`;
+  if (t.marca || t.codigo) {
+    return `<div class="tk-extra">${t.marca ? `<div><span>Marca de la heladera</span><strong>${esc(t.marca)}</strong></div>` : ''}${t.codigo ? `<div><span>Código de la heladera</span><strong>${esc(t.codigo)}</strong></div>` : ''}</div>`;
+  }
   return '';
 }
 // Chip corto para las listas.
 export const chipArea = (t) => (t.permiso
   ? `<span class="tk-chip-permiso ${t.permiso.cumple ? 'ok' : 'mal'}" title="${t.permiso.cumple ? 'Cumple' : 'No cumple'} los ${DIAS_ANTICIPACION} días de anticipación">${t.permiso.cumple ? 'Con' : 'Sin'} ${DIAS_ANTICIPACION} días</span>`
-  : t.marca ? `<span class="tk-chip-marca">${esc(t.marca)}</span>` : '');
+  : t.marca || t.codigo ? `<span class="tk-chip-marca">${esc([t.marca, t.codigo].filter(Boolean).join(' · '))}</span>` : '');
 
 const fotosHtml = (t, ids = []) => (ids.length
   ? `<div class="tk-fotos">${ids.map((f) => `<a href="${fotoUrl(t, f)}" target="_blank" rel="noopener"><img src="${fotoUrl(t, f)}" alt="Foto adjunta" loading="lazy"></a>`).join('')}</div>`

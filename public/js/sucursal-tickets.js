@@ -2,7 +2,7 @@
 // con foto y urgencia, y seguir lo que responde el responsable.
 import { api } from './api.js';
 import {
-  PRIORIDADES, MAX_FOTOS, MAX_TITULO, MAX_TEXTO, estaAbierto, puedeReabrir, DIAS_REABRIR, AREA_PERMISO, AREA_MARCA, DIAS_ANTICIPACION, anticipacion,
+  PRIORIDADES, MAX_FOTOS, MAX_TITULO, MAX_TEXTO, estaAbierto, puedeReabrir, DIAS_REABRIR, AREA_PERMISO, AREA_MARCA, MAX_CODIGO, DIAS_ANTICIPACION, anticipacion,
 } from './tickets.js';
 import { esc, nombreArea, chipEstado, chipPrioridad, chipArea, plazoHtml, historialHtml, datosAreaHtml, avisoPermisoHtml, hace, hayNovedad, marcarVisto } from './tickets-vista.js';
 import { hoyAsuncion } from './calc.js';
@@ -121,12 +121,16 @@ function formHtml(d) {
         <p class="muted small" style="margin:0">Los permisos se piden con al menos ${DIAS_ANTICIPACION} días de anticipación.</p>
         <div id="tk-permiso-aviso"></div>
       </div>
-      ${d.config.marcas.length ? `
       <div class="tk-extra-campos" data-extra="${AREA_MARCA}" hidden>
-        <label>Marca de la heladera
-          <select name="marca"><option value="">Elegí la marca</option>${d.config.marcas.map((m) => `<option>${esc(m)}</option>`).join('')}</select>
-        </label>
-      </div>` : ''}
+        <div class="tk-fila">${d.config.marcas.length ? `
+          <label>Marca de la heladera
+            <select name="marca"><option value="">Elegí la marca</option>${d.config.marcas.map((m) => `<option>${esc(m)}</option>`).join('')}</select>
+          </label>` : ''}
+          <label>Código de la heladera <span class="muted small">(está en su etiqueta)</span>
+            <input name="codigo" maxlength="${MAX_CODIGO}" autocomplete="off" autocapitalize="characters" placeholder="Ej.: HEL-0457">
+          </label>
+        </div>
+      </div>
       <label><span data-titulo-txt>¿Qué pasa?</span> <span class="muted small" data-titulo-ayuda>(en pocas palabras)</span>
         <input name="titulo" maxlength="${MAX_TITULO}" placeholder="Ej.: Heladera de lácteos no enfría" autocomplete="off">
       </label>
@@ -162,7 +166,7 @@ function prepararForm(raiz) {
   const err = $('tk-nuevo-error');
   const mostrarError = (m) => { err.textContent = m; err.hidden = !m; };
   fotosNuevo = selectorFotos(f.querySelector('[data-tk-foto]'), f.querySelector('[data-tk-previa]'), { max: MAX_FOTOS, alError: mostrarError });
-  // Campos propios del área elegida (permiso de RRHH, marca de la heladera) y aviso de los 15 días.
+  // Campos propios del área elegida (permiso de RRHH, marca y código de la heladera) y aviso de los 15 días.
   const actualizar = () => {
     const area = f.elements.area.value;
     f.querySelectorAll('[data-extra]').forEach((el) => { el.hidden = el.dataset.extra !== area; });

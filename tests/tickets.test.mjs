@@ -46,10 +46,19 @@ const masDias = (fecha, n) => new Date(Date.parse(`${fecha}T12:00:00Z`) + n * 86
   assert.equal(p.titulo, 'Turno médico');
   assert.deepEqual([p.permiso.hasta, p.permiso.dias, p.permiso.diasAntes, p.permiso.cumple], ['2026-12-29', 1, 14, false]);
   // Heladeras: sin marcas cargadas no se pide; con marcas, es obligatoria.
-  assert.equal(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana' }, cfg, hoy).datos.marca, undefined);
+  // El código de la heladera es obligatorio siempre (con o sin marcas cargadas).
+  assert.match(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana' }, cfg, hoy).error, /código/);
+  assert.match(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana', codigo: '   ' }, cfg, hoy).error, /código/);
+  const sinMarca = T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana', codigo: ' hel-0457 ' }, cfg, hoy).datos;
+  assert.deepEqual([sinMarca.marca, sinMarca.codigo], [undefined, 'HEL-0457']);
+  assert.equal(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana', codigo: 'x'.repeat(40) }, cfg, hoy).datos.codigo.length, T.MAX_CODIGO);
+  // Otras áreas no guardan código aunque lo manden.
+  assert.equal(T.validarNuevo({ area: 'plomeria', titulo: 'Pierde agua', prioridad: 'media', reporta: 'Ana', codigo: 'HEL-1' }, cfg, hoy).datos.codigo, undefined);
   const cfgM = T.normalizarConfig({ marcas: ['Fricon', 'Imbera'] });
-  assert.match(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana' }, cfgM, hoy).error, /marca/);
-  assert.equal(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana', marca: 'imbera' }, cfgM, hoy).datos.marca, 'Imbera');
+  assert.match(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana', codigo: 'H1' }, cfgM, hoy).error, /marca/);
+  assert.match(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana', marca: 'imbera' }, cfgM, hoy).error, /código/);
+  const conMarca = T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana', marca: 'imbera', codigo: 'h1' }, cfgM, hoy).datos;
+  assert.deepEqual([conMarca.marca, conMarca.codigo], ['Imbera', 'H1']);
 
   const ahora = Date.parse('2026-12-15T12:00:00Z');
   const t = (o) => ({ id: Math.random().toString(36).slice(2), sucursal: 'A', area: 'informatica', prioridad: 'media', estado: 'abierto', creado: '2026-12-15T10:00:00Z', historial: [], ...o });
@@ -242,8 +251,9 @@ assert.equal((await int('600', 'GET', 'lista')).data.yo.editaMarcas, false);
 r = await int('100', 'PUT', 'marcas', { marcas: ['Imbera', 'Fricon', 'fricon'] });
 assert.deepEqual(r.data.config.marcas, ['Fricon', 'Imbera']);
 assert.equal((await suc('POST', 'nuevo', { area: 'heladeras', titulo: 'Exhibidora no enfría', prioridad: 'urgente', reporta: 'Ana' })).status, 400);
-r = await suc('POST', 'nuevo', { area: 'heladeras', titulo: 'Exhibidora no enfría', prioridad: 'urgente', reporta: 'Ana', marca: 'Imbera' });
-assert.deepEqual([r.data.ticket.numero, r.data.ticket.marca], ['HEL-0001', 'Imbera']);
+assert.equal((await suc('POST', 'nuevo', { area: 'heladeras', titulo: 'Exhibidora no enfría', prioridad: 'urgente', reporta: 'Ana', marca: 'Imbera' })).status, 400); // sin código
+r = await suc('POST', 'nuevo', { area: 'heladeras', titulo: 'Exhibidora no enfría', prioridad: 'urgente', reporta: 'Ana', marca: 'Imbera', codigo: 'hel-0457' });
+assert.deepEqual([r.data.ticket.numero, r.data.ticket.marca, r.data.ticket.codigo], ['HEL-0001', 'Imbera', 'HEL-0457']);
 assert.deepEqual((await int('600', 'GET', 'lista')).data.tickets.map((t) => t.marca), ['Imbera']);
 
 // Configuración: solo el admin; renombrar mantiene el id y no borra las marcas.
