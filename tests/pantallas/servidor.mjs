@@ -1,6 +1,7 @@
 // Servidor local para las pruebas de pantallas: sirve public/ y /api/* con las funciones reales,
 // Blobs en memoria y datos inventados (sucursales, reporte publicado, usuarios). Nunca toca producción.
-// Usuarios de prueba (solo existen acá): admin 1234567 / 1111 · comercial 7654321 / 2222 · una solicitud pendiente.
+// Usuarios de prueba (solo existen acá): admin 1234567 / 1111 · comercial 7654321 / 2222 ·
+// futuro moderador de tickets 3456789 / 4444 (empieza como comercial; las pruebas le cambian el rol) · una solicitud pendiente.
 import { register } from 'node:module';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 register(new URL('./hooks.mjs', import.meta.url));
 
 const REPO = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
-export const USUARIOS = { admin: { ci: '1234567', pin: '1111' }, comercial: { ci: '7654321', pin: '2222' } };
+export const USUARIOS = { admin: { ci: '1234567', pin: '1111' }, comercial: { ci: '7654321', pin: '2222' }, moderador: { ci: '3456789', pin: '4444' } };
 
 const imp = (p) => import(pathToFileURL(path.join(REPO, p)).href);
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
@@ -93,6 +94,7 @@ async function sembrar() {
   await setJSON('users', [
     await usuario(USUARIOS.admin.ci, USUARIOS.admin.pin, 'Admin Prueba', 'admin'),
     await usuario(USUARIOS.comercial.ci, USUARIOS.comercial.pin, 'Comercial Prueba', 'comercial'),
+    await usuario(USUARIOS.moderador.ci, USUARIOS.moderador.pin, 'Moderador Prueba', 'comercial'),
     await usuario('5555555', '3333', 'Solicitud Pendiente', 'comercial', { activo: false, pendiente: true }),
   ]);
   return { mes, previo, sucursales: sucursales.map((s) => s.sucursal) };

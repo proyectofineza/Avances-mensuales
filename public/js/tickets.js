@@ -2,14 +2,24 @@
 // Una sucursal levanta un pedido (cambio de PC, heladera descompuesta, alarma, auditoría…) para un área;
 // el responsable del área lo toma, cambia el estado y comenta; el gerente ve el tablero de todas.
 
-// Áreas iniciales: se editan desde el portal (Tickets → Configurar).
+// Áreas iniciales: se editan desde el portal (Tickets → Configurar áreas). Cada área numera sus tickets
+// en forma correlativa con su prefijo (ELE-0001, ELE-0002…). Dos áreas tienen datos propios:
+//   rrhh      → solicitud de permiso: persona, desde, hasta y aviso de los 15 días de anticipación
+//   heladeras → marca de la heladera (lista de marcas que se va agregando desde Tickets → Marcas)
+export const AREA_PERMISO = 'rrhh';
+export const AREA_MARCA = 'heladeras';
 export const AREAS_INICIALES = [
-  { id: 'sistemas', nombre: 'Sistemas', descripcion: 'PC, impresora, internet, POS, cámaras de la caja', activa: true },
-  { id: 'mantenimiento', nombre: 'Mantenimiento', descripcion: 'Heladeras, aire, electricidad, edificio', activa: true },
-  { id: 'seguridad', nombre: 'Seguridad', descripcion: 'Alarma, cámaras de seguridad, cerraduras', activa: true },
-  { id: 'auditoria', nombre: 'Auditoría', descripcion: 'Problemas de auditoría, inventario, diferencias', activa: true },
-  { id: 'otros', nombre: 'Otros', descripcion: 'Lo que no entra en las demás', activa: true },
+  { id: 'electricidad', prefijo: 'ELE', nombre: 'Electricidad', descripcion: 'Luces, enchufes, tablero, cortes de luz', activa: true },
+  { id: 'plomeria', prefijo: 'PLO', nombre: 'Plomería', descripcion: 'Pérdidas de agua, baños, cañerías, desagües', activa: true },
+  { id: 'rrhh', prefijo: 'RRHH', nombre: 'RRHH', descripcion: 'Solicitud de permiso (con 15 días de anticipación)', activa: true },
+  { id: 'albanileria', prefijo: 'ALB', nombre: 'Albañilería', descripcion: 'Paredes, pisos, techos, goteras, pintura', activa: true },
+  { id: 'informatica', prefijo: 'INF', nombre: 'Informática', descripcion: 'PC, impresora, internet, sistema', activa: true },
+  { id: 'auditoria', prefijo: 'AUD', nombre: 'Auditoría', descripcion: 'Problemas de auditoría, inventario, diferencias', activa: true },
+  { id: 'pos', prefijo: 'POS', nombre: 'POS Dinelco o Bancard', descripcion: 'Terminales de cobro con tarjeta o QR', activa: true },
+  { id: 'heladeras', prefijo: 'HEL', nombre: 'Heladeras', descripcion: 'Heladeras y exhibidoras de frío (elegí la marca)', activa: true },
 ];
+export const DIAS_ANTICIPACION = 15; // los permisos se piden con al menos estos días de anticipación
+export const MAX_MARCAS = 40;
 
 export const PRIORIDADES = [
   { id: 'urgente', nombre: 'Urgente', descripcion: 'Frena la venta o es un riesgo (alarma, heladera de frío, sin sistema)' },
@@ -44,9 +54,18 @@ const limpiarTexto = (s, max) => String(s ?? '').replace(/\r\n?/g, '\n').replace
 export const idDeNombre = (nombre) => String(nombre || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
   .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
 
-// Configuración válida: áreas (id único, nombre obligatorio) y plazos en horas (1 a 720).
+// Prefijo del número de tickets de un área: 2 a 5 letras o números en mayúscula.
+const prefijoDe = (p, nombre) => {
+  const limpio = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const x = limpio(p).slice(0, 5);
+  return x.length >= 2 ? x : (limpio(nombre).slice(0, 3).padEnd(2, 'X'));
+};
+export const limpiarMarca = (s) => limpiar(s, 30);
+
+// Configuración válida: áreas (id y prefijo únicos, nombre obligatorio), plazos en horas (1 a 720) y marcas de heladeras.
 export function normalizarConfig(src = {}) {
   const usados = new Set();
+  const prefijos = new Set();
   const areas = [];
   for (const a of Array.isArray(src.areas) ? src.areas : AREAS_INICIALES) {
     const nombre = limpiar(a?.nombre, 30);
@@ -54,7 +73,10 @@ export function normalizarConfig(src = {}) {
     let id = idDeNombre(a?.id || nombre) || 'area';
     if (usados.has(id)) { let n = 2; while (usados.has(`${id}-${n}`)) n++; id = `${id}-${n}`; }
     usados.add(id);
-    areas.push({ id, nombre, descripcion: limpiar(a?.descripcion, 100), activa: a?.activa !== false });
+    let prefijo = prefijoDe(a?.prefijo || AREAS_INICIALES.find((x) => x.id === id)?.prefijo, nombre);
+    if (prefijos.has(prefijo)) { let n = 2; while (prefijos.has(`${prefijo.slice(0, 4)}${n}`)) n++; prefijo = `${prefijo.slice(0, 4)}${n}`; }
+    prefijos.add(prefijo);
+    areas.push({ id, prefijo, nombre, descripcion: limpiar(a?.descripcion, 100), activa: a?.activa !== false });
     if (areas.length >= MAX_AREAS) break;
   }
   const plazos = {};
@@ -62,30 +84,71 @@ export function normalizarConfig(src = {}) {
     const h = Math.round(Number(src.plazos?.[p.id]));
     plazos[p.id] = Number.isFinite(h) && h >= 1 && h <= 720 ? h : PLAZOS_INICIALES[p.id];
   }
-  return { areas: areas.length ? areas : normalizarConfig({ areas: AREAS_INICIALES }).areas, plazos };
+  const marcas = normalizarMarcas(src.marcas);
+  return { areas: areas.length ? areas : normalizarConfig({ areas: AREAS_INICIALES }).areas, plazos, marcas };
+}
+
+// Marcas de heladeras: sin repetir (sin importar mayúsculas), en orden alfabético.
+export function normalizarMarcas(lista) {
+  const vistas = new Set();
+  const out = [];
+  for (const m of Array.isArray(lista) ? lista : []) {
+    const x = limpiarMarca(m);
+    const k = x.toLowerCase();
+    if (!x || vistas.has(k)) continue;
+    vistas.add(k);
+    out.push(x);
+  }
+  return out.sort((a, b) => a.localeCompare(b, 'es')).slice(0, MAX_MARCAS);
+}
+
+// Días entre dos fechas AAAA-MM-DD (b − a).
+export const diasEntre = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
+const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Anticipación de un permiso pedido hoy para la fecha "desde": { diasAntes, cumple }.
+export function anticipacion(hoy, desde) {
+  const diasAntes = diasEntre(hoy, desde);
+  return { diasAntes, cumple: diasAntes >= DIAS_ANTICIPACION };
 }
 
 // Datos de un ticket nuevo que manda la sucursal. Devuelve { error } o { datos }.
-export function validarNuevo(body, config) {
+// hoy: fecha de Asunción (AAAA-MM-DD), para la anticipación de los permisos.
+export function validarNuevo(body, config, hoy) {
   const area = config.areas.find((a) => a.id === body?.area && a.activa);
   if (!area) return { error: 'Elegí el área que tiene que atender el pedido.' };
-  const titulo = limpiar(body?.titulo, MAX_TITULO);
+  const extra = {};
+  let titulo = limpiar(body?.titulo, MAX_TITULO);
+  if (area.id === AREA_PERMISO) {
+    const persona = limpiar(body?.permiso?.persona, MAX_NOMBRE);
+    const desde = String(body?.permiso?.desde || '');
+    const hasta = String(body?.permiso?.hasta || '') || desde;
+    if (!persona) return { error: 'Poné el nombre de quien pide el permiso.' };
+    if (!FECHA_RE.test(desde) || Number.isNaN(Date.parse(desde))) return { error: 'Elegí desde qué día es el permiso.' };
+    if (!FECHA_RE.test(hasta) || Number.isNaN(Date.parse(hasta)) || hasta < desde) return { error: 'El día "hasta" no puede ser antes del día "desde".' };
+    if (desde < hoy) return { error: 'El permiso no puede empezar antes de hoy.' };
+    if (diasEntre(desde, hasta) > 90) return { error: 'El permiso no puede pasar de 90 días.' };
+    extra.permiso = { persona, desde, hasta, dias: diasEntre(desde, hasta) + 1, ...anticipacion(hoy, desde), pedido: hoy };
+    if (titulo.length < 4) titulo = limpiar(`Permiso de ${persona}`, MAX_TITULO);
+  }
+  if (area.id === AREA_MARCA && config.marcas.length) {
+    const marca = config.marcas.find((m) => m.toLowerCase() === limpiarMarca(body?.marca).toLowerCase());
+    if (!marca) return { error: 'Elegí la marca de la heladera.' };
+    extra.marca = marca;
+  }
   if (titulo.length < 4) return { error: 'Escribí en pocas palabras qué pasa (ej.: Heladera de lácteos no enfría).' };
   const prioridad = PRIORIDAD[body?.prioridad] ? body.prioridad : null;
   if (!prioridad) return { error: 'Indicá la urgencia.' };
   const reporta = limpiar(body?.reporta, MAX_NOMBRE);
   if (!reporta) return { error: 'Poné tu nombre, para que el responsable sepa con quién hablar.' };
-  return { datos: { area: area.id, titulo, descripcion: limpiarTexto(body?.descripcion, MAX_TEXTO), prioridad, reporta, contacto: limpiar(body?.contacto, 30) } };
+  return { datos: { area: area.id, titulo, descripcion: limpiarTexto(body?.descripcion, MAX_TEXTO), prioridad, reporta, contacto: limpiar(body?.contacto, 30), ...extra } };
 }
 
 export const textoComentario = (s) => limpiarTexto(s, MAX_TEXTO);
 export const nombreCorto = (s) => limpiar(s, MAX_NOMBRE);
 
-// Número visible del ticket: T-AAMMDD-XXXX (fecha de alta + 4 caracteres al azar).
-export function nuevoNumero(fechaIso, azar) {
-  const f = fechaIso.slice(2, 10).replace(/-/g, '');
-  return `T-${f}-${String(azar).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4).padEnd(4, '0')}`;
-}
+// Número visible del ticket: prefijo del área + correlativo de esa área (ELE-0001).
+export const formatoNumero = (prefijo, n) => `${prefijo}-${String(n).padStart(4, '0')}`;
 
 // Vence: creado + plazo de su prioridad (en ms). Un ticket cerrado no vence.
 export const venceEn = (t, plazos) => Date.parse(t.creado) + (plazos?.[t.prioridad] ?? PLAZOS_INICIALES[t.prioridad] ?? 72) * 3600e3;
@@ -107,13 +170,18 @@ export function puedeReabrir(t, ahora = Date.now()) {
   return ahora - Date.parse(t.cerrado) <= DIAS_REABRIR * 864e5;
 }
 
-// Lo que un usuario del portal interno puede ver: admin y "todas" ven todo; el resto, sus áreas.
+// Quién trabaja con tickets en el portal interno: el administrador (ve todo) y el moderador de tickets,
+// que ve solo las áreas que tiene asignadas ('*' = todas, como un gerente). El comercial no ve tickets.
+export const usaTickets = (user) => user?.rol === 'admin' || user?.rol === 'moderador';
+export const areasDe = (user) => (user?.rol === 'moderador' ? user.areas || [] : []);
 export function veTodo(user) {
-  return user?.rol === 'admin' || (user?.areas || []).includes('*');
+  return user?.rol === 'admin' || areasDe(user).includes('*');
 }
 export function puedeVer(user, t) {
-  return veTodo(user) || (user?.areas || []).includes(t.area);
+  return veTodo(user) || areasDe(user).includes(t.area);
 }
+// Las marcas de heladeras las cargan el admin y quien modera Heladeras.
+export const editaMarcas = (user) => veTodo(user) || areasDe(user).includes(AREA_MARCA);
 
 // Tablero del gerente a partir de la lista de tickets (todos los estados).
 //   { abiertos, vencidos, urgentes, sinTomar, resueltos30, promedioResolucion,

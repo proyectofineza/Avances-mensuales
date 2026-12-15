@@ -1,6 +1,7 @@
 // Guardado de los tickets de asistencia de las sucursales (Netlify Blobs, store "ventas").
 //   tickets/<SUCURSAL>        → { sucursal, rev, tickets: [ticket] }   todos los tickets de esa sucursal
-//   tickets-config            → { areas, plazos }                      ver normalizarConfig
+//   tickets-config            → { areas, plazos, marcas }              ver normalizarConfig
+//   tickets-numeros           → { rev, areas: { id: último número } }  correlativo por área
 //   ticket-foto/<id>-<n>      → { tipo, datos (base64) }               fotos adjuntas
 // Un blob por sucursal: así dos sucursales que levantan tickets a la vez nunca se pisan. Dentro de una
 // sucursal, cada cambio se escribe con un número de revisión y se vuelve a leer para confirmarlo.
@@ -15,10 +16,28 @@ export const nuevoId = () => crypto.randomBytes(9).toString('base64url');
 export async function leerConfig() {
   return normalizarConfig((await getJSON('tickets-config')) || {});
 }
-export async function guardarConfig(config) {
-  const c = normalizarConfig(config);
+// Guarda áreas y plazos (las marcas se mantienen) o, con { marcas }, solo las marcas.
+export async function guardarConfig(cambios) {
+  const actual = await leerConfig();
+  const c = normalizarConfig({ ...actual, ...cambios });
   await setJSON('tickets-config', c);
   return c;
+}
+
+// Siguiente número correlativo del área (1, 2, 3…), en tickets-numeros → { rev, areas: { id: último } }.
+// Se escribe con revisión y se relee para confirmar, como los tickets.
+export async function siguienteNumero(areaId) {
+  for (let intento = 0; intento < 5; intento++) {
+    const actual = (await getJSON('tickets-numeros')) || { rev: null, areas: {} };
+    const areas = { ...(actual.areas || {}) };
+    const n = (Number(areas[areaId]) || 0) + 1;
+    areas[areaId] = n;
+    const rev = nuevoId();
+    await setJSON('tickets-numeros', { rev, areas });
+    const releido = await getJSON('tickets-numeros');
+    if (releido?.rev === rev) return n;
+  }
+  throw new HttpError(409, 'Se levantaron varios pedidos al mismo tiempo. Probá de nuevo.');
 }
 
 export async function ticketsDe(sucursal) {

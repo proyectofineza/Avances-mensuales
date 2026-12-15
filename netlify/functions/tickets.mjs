@@ -8,19 +8,24 @@
 //   GET  /api/tickets/lista                    → { config, tickets, resumen, yo, responsables }
 //   POST /api/tickets/gestionar { sucursal, id, estado?, area?, asignar?, texto?, fotos? }
 //   PUT  /api/tickets/config   { areas, plazos }   (admin)
+//   PUT  /api/tickets/marcas   { marcas }          (admin o quien modera Heladeras)
+// Usuarios internos: el admin ve todo; el moderador de tickets, solo sus áreas ('*' = todas).
 // Las dos:
 //   GET  /api/tickets/foto?suc=&id=&f=         → la imagen
 import { handler, json, readBody, requireUser, HttpError } from '../lib/auth.mjs';
 import { getUsers } from '../lib/store.mjs';
 import { requireSucursal } from '../lib/sucursal-acceso.mjs';
 import {
-  leerConfig, guardarConfig, ticketsDe, todosLosTickets, modificarTickets, nuevoId, leerFotos, guardarFotos, leerFoto,
+  leerConfig, guardarConfig, ticketsDe, todosLosTickets, modificarTickets, nuevoId, leerFotos, guardarFotos, leerFoto, siguienteNumero,
 } from '../lib/tickets.mjs';
 import { teamsConfigurado, enviarTarjeta, tarjetaTicket } from '../lib/teams.mjs';
 import {
-  validarNuevo, textoComentario, nombreCorto, nuevoNumero, ESTADO, puedeReabrir, puedeVer, veTodo, resumenTickets,
-  ordenarTickets, estaAbierto,
+  validarNuevo, textoComentario, nombreCorto, formatoNumero, ESTADO, puedeReabrir, puedeVer, veTodo, resumenTickets,
+  ordenarTickets, estaAbierto, areasDe, editaMarcas,
 } from '../../public/js/tickets.js';
+import { hoyAsuncion } from '../../public/js/calc.js';
+
+const ROLES_TICKETS = ['admin', 'moderador'];
 
 const ahoraIso = () => new Date().toISOString();
 
@@ -29,10 +34,10 @@ async function sucursalDe(req) {
   try { return (await requireSucursal(req)).sucursal; } catch { return null; }
 }
 
-// Usuario del portal interno que trabaja con tickets: admin, "todas" o con al menos un área.
+// Usuario del portal interno que trabaja con tickets: admin, o moderador con al menos un área.
 async function requireResponsable(req) {
-  const user = await requireUser(req);
-  if (!veTodo(user) && !(user.areas || []).length) throw new HttpError(403, 'No tenés áreas de tickets asignadas. Pedíselo al administrador.');
+  const user = await requireUser(req, ROLES_TICKETS);
+  if (!veTodo(user) && !areasDe(user).length) throw new HttpError(403, 'No tenés áreas de tickets asignadas. Pedíselo al administrador.');
   return user;
 }
 
@@ -66,14 +71,16 @@ export default handler(async (req, context) => {
     const { sucursal } = await requireSucursal(req);
     const body = await readBody(req);
     const config = await leerConfig();
-    const { error, datos } = validarNuevo(body, config);
+    const { error, datos } = validarNuevo(body, config, hoyAsuncion());
     if (error) throw new HttpError(400, error);
     const fotos = leerFotos(body.fotos);
+    const area = config.areas.find((a) => a.id === datos.area);
+    const numero = formatoNumero(area.prefijo, await siguienteNumero(area.id));
     const id = nuevoId();
     const ahora = ahoraIso();
     const fotoIds = await guardarFotos(id, fotos);
     const t = {
-      id, numero: nuevoNumero(ahora, id), sucursal, ...datos,
+      id, numero, sucursal, ...datos,
       estado: 'abierto', creado: ahora, actualizado: ahora, cerrado: null, asignado: null,
       fotos: fotoIds.map((f) => ({ id: f, por: datos.reporta, fecha: ahora })),
       historial: [{ fecha: ahora, tipo: 'alta', quien: 'sucursal', por: datos.reporta, texto: datos.descripcion, fotos: fotoIds }],
@@ -123,7 +130,7 @@ export default handler(async (req, context) => {
     const f = String(url.searchParams.get('f') || '');
     const mia = await sucursalDe(req);
     if (mia !== suc) {
-      const user = await requireUser(req);
+      const user = await requireUser(req, ROLES_TICKETS);
       const t = (await ticketsDe(suc)).find((x) => x.id === id);
       if (!t || !puedeVer(user, t)) throw new HttpError(404, 'No se encontró la foto.');
     }
@@ -142,14 +149,14 @@ export default handler(async (req, context) => {
     const user = await requireResponsable(req);
     const [config, todos, users] = await Promise.all([leerConfig(), todosLosTickets(), getUsers()]);
     const visibles = todos.filter((t) => puedeVer(user, t));
-    const responsables = users.filter((u) => u.activo && !u.pendiente && (u.rol === 'admin' || (u.areas || []).length))
-      .map((u) => ({ ci: u.ci, nombre: u.nombre, areas: u.rol === 'admin' ? ['*'] : u.areas }))
+    const responsables = users.filter((u) => u.activo && !u.pendiente && (u.rol === 'admin' || areasDe(u).length))
+      .map((u) => ({ ci: u.ci, nombre: u.nombre, areas: u.rol === 'admin' ? ['*'] : areasDe(u) }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre));
     return json({
       config,
       tickets: ordenarTickets(visibles, config.plazos),
       resumen: resumenTickets(visibles, config),
-      yo: { ci: user.ci, nombre: user.nombre, areas: user.areas || [], veTodo: veTodo(user), admin: user.rol === 'admin' },
+      yo: { ci: user.ci, nombre: user.nombre, areas: areasDe(user), veTodo: veTodo(user), admin: user.rol === 'admin', editaMarcas: editaMarcas(user) },
       responsables,
     });
   }
@@ -192,7 +199,7 @@ export default handler(async (req, context) => {
       }
       if (body.asignar !== undefined && body.asignar !== null && !body.area) {
         const ci = body.asignar === 'yo' ? user.ci : String(body.asignar);
-        const u = ci ? users.find((z) => z.ci === ci && z.activo) : null;
+        const u = ci ? users.find((z) => z.ci === ci && z.activo && (z.rol === 'admin' || puedeVer(z, x))) : null;
         if (ci && !u) throw new HttpError(400, 'Responsable desconocido.');
         const antes = x.asignado?.nombre || '';
         x.asignado = u ? { ci: u.ci, nombre: u.nombre } : null;
@@ -213,7 +220,7 @@ export default handler(async (req, context) => {
   }
 
   if (req.method === 'GET' && accion === 'config') {
-    await requireUser(req);
+    await requireUser(req, ROLES_TICKETS);
     return json({ config: await leerConfig() });
   }
 
@@ -221,6 +228,15 @@ export default handler(async (req, context) => {
     await requireUser(req, ['admin']);
     const body = await readBody(req);
     const config = await guardarConfig({ areas: body.areas, plazos: body.plazos });
+    return json({ config });
+  }
+
+  if (req.method === 'PUT' && accion === 'marcas') {
+    const user = await requireUser(req, ROLES_TICKETS);
+    if (!editaMarcas(user)) throw new HttpError(403, 'Las marcas las carga el administrador o quien modera Heladeras.');
+    const body = await readBody(req);
+    if (!Array.isArray(body.marcas)) throw new HttpError(400, 'Mandá la lista de marcas.');
+    const config = await guardarConfig({ marcas: body.marcas });
     return json({ config });
   }
 

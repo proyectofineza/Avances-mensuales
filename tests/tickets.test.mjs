@@ -8,28 +8,51 @@ process.env.SESSION_SECRET = 'prueba-tickets-'.repeat(4);
 delete process.env.TEAMS_WEBHOOK_URL;
 
 const T = await import('../public/js/tickets.js');
+const { hoyAsuncion } = await import('../public/js/calc.js');
+const masDias = (fecha, n) => new Date(Date.parse(`${fecha}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 
 // ---------- Reglas ----------
 {
   const c = T.normalizarConfig({});
-  assert.deepEqual(c.areas.map((a) => a.id), ['sistemas', 'mantenimiento', 'seguridad', 'auditoria', 'otros']);
+  assert.deepEqual(c.areas.map((a) => `${a.id}:${a.prefijo}`), ['electricidad:ELE', 'plomeria:PLO', 'rrhh:RRHH', 'albanileria:ALB', 'informatica:INF', 'auditoria:AUD', 'pos:POS', 'heladeras:HEL']);
   assert.deepEqual(c.plazos, { urgente: 24, media: 72, baja: 168 });
-  // Ids únicos, nombre obligatorio, plazos fuera de rango vuelven al inicial, el id se conserva al renombrar.
-  const c2 = T.normalizarConfig({ areas: [{ id: 'sistemas', nombre: 'Informática' }, { nombre: 'Compras' }, { nombre: 'Compras' }, { nombre: '  ' }], plazos: { urgente: 4, media: 0, baja: 9999 } });
-  assert.deepEqual(c2.areas.map((a) => [a.id, a.nombre]), [['sistemas', 'Informática'], ['compras', 'Compras'], ['compras-2', 'Compras']]);
+  assert.deepEqual(c.marcas, []);
+  // Ids y prefijos únicos, nombre obligatorio, plazos fuera de rango vuelven al inicial, el id se conserva al renombrar.
+  const c2 = T.normalizarConfig({ areas: [{ id: 'informatica', nombre: 'Sistemas' }, { nombre: 'Compras' }, { nombre: 'Compras' }, { nombre: '  ' }], plazos: { urgente: 4, media: 0, baja: 9999 }, marcas: ['Fricon', ' fricon ', 'Imbera', ''] });
+  assert.deepEqual(c2.areas.map((a) => [a.id, a.prefijo, a.nombre]), [['informatica', 'INF', 'Sistemas'], ['compras', 'COM', 'Compras'], ['compras-2', 'COM2', 'Compras']]);
   assert.deepEqual(c2.plazos, { urgente: 4, media: 72, baja: 168 });
+  assert.deepEqual(c2.marcas, ['Fricon', 'Imbera']);
   assert.equal(T.idDeNombre('Auditoría y Stock'), 'auditoria-y-stock');
+  assert.equal(T.formatoNumero('ELE', 7), 'ELE-0007');
 
   const cfg = T.normalizarConfig({});
-  assert.match(T.validarNuevo({}, cfg).error, /área/);
-  assert.match(T.validarNuevo({ area: 'sistemas', titulo: 'pc' }, cfg).error, /pocas palabras/);
-  assert.match(T.validarNuevo({ area: 'sistemas', titulo: 'PC no prende', prioridad: 'media' }, cfg).error, /nombre/);
-  const ok = T.validarNuevo({ area: 'sistemas', titulo: '  PC   no prende ', prioridad: 'urgente', reporta: 'Ana', descripcion: 'a\r\n\n\n\nb' }, cfg).datos;
-  assert.deepEqual(ok, { area: 'sistemas', titulo: 'PC no prende', descripcion: 'a\n\nb', prioridad: 'urgente', reporta: 'Ana', contacto: '' });
-  assert.match(T.nuevoNumero('2026-12-15T10:00:00.000Z', 'ab-c9xyz'), /^T-261215-ABC9$/);
+  const hoy = '2026-12-15';
+  assert.match(T.validarNuevo({}, cfg, hoy).error, /área/);
+  assert.match(T.validarNuevo({ area: 'informatica', titulo: 'pc' }, cfg, hoy).error, /pocas palabras/);
+  assert.match(T.validarNuevo({ area: 'informatica', titulo: 'PC no prende', prioridad: 'media' }, cfg, hoy).error, /nombre/);
+  const ok = T.validarNuevo({ area: 'informatica', titulo: '  PC   no prende ', prioridad: 'urgente', reporta: 'Ana', descripcion: 'a\r\n\n\n\nb' }, cfg, hoy).datos;
+  assert.deepEqual(ok, { area: 'informatica', titulo: 'PC no prende', descripcion: 'a\n\nb', prioridad: 'urgente', reporta: 'Ana', contacto: '' });
+
+  // RRHH: permiso con persona y fechas; el título se arma solo; aviso de los 15 días.
+  const base = { area: 'rrhh', prioridad: 'media', reporta: 'Ana' };
+  assert.match(T.validarNuevo({ ...base, permiso: { desde: '2027-01-10' } }, cfg, hoy).error, /quien pide/);
+  assert.match(T.validarNuevo({ ...base, permiso: { persona: 'Beto' } }, cfg, hoy).error, /desde qué día/);
+  assert.match(T.validarNuevo({ ...base, permiso: { persona: 'Beto', desde: '2027-01-10', hasta: '2027-01-05' } }, cfg, hoy).error, /antes/);
+  assert.match(T.validarNuevo({ ...base, permiso: { persona: 'Beto', desde: '2026-12-10' } }, cfg, hoy).error, /antes de hoy/);
+  let p = T.validarNuevo({ ...base, permiso: { persona: 'Beto Gómez', desde: '2026-12-30', hasta: '2027-01-02' } }, cfg, hoy).datos;
+  assert.equal(p.titulo, 'Permiso de Beto Gómez');
+  assert.deepEqual(p.permiso, { persona: 'Beto Gómez', desde: '2026-12-30', hasta: '2027-01-02', dias: 4, diasAntes: 15, cumple: true, pedido: hoy });
+  p = T.validarNuevo({ ...base, titulo: 'Turno médico', permiso: { persona: 'Beto', desde: '2026-12-29' } }, cfg, hoy).datos;
+  assert.equal(p.titulo, 'Turno médico');
+  assert.deepEqual([p.permiso.hasta, p.permiso.dias, p.permiso.diasAntes, p.permiso.cumple], ['2026-12-29', 1, 14, false]);
+  // Heladeras: sin marcas cargadas no se pide; con marcas, es obligatoria.
+  assert.equal(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana' }, cfg, hoy).datos.marca, undefined);
+  const cfgM = T.normalizarConfig({ marcas: ['Fricon', 'Imbera'] });
+  assert.match(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana' }, cfgM, hoy).error, /marca/);
+  assert.equal(T.validarNuevo({ area: 'heladeras', titulo: 'No enfría', prioridad: 'urgente', reporta: 'Ana', marca: 'imbera' }, cfgM, hoy).datos.marca, 'Imbera');
 
   const ahora = Date.parse('2026-12-15T12:00:00Z');
-  const t = (o) => ({ id: Math.random().toString(36).slice(2), sucursal: 'A', area: 'sistemas', prioridad: 'media', estado: 'abierto', creado: '2026-12-15T10:00:00Z', historial: [], ...o });
+  const t = (o) => ({ id: Math.random().toString(36).slice(2), sucursal: 'A', area: 'informatica', prioridad: 'media', estado: 'abierto', creado: '2026-12-15T10:00:00Z', historial: [], ...o });
   assert.equal(T.estaVencido(t({ prioridad: 'urgente', creado: '2026-12-14T11:00:00Z' }), cfg.plazos, ahora), true);  // 25 h > 24 h
   assert.equal(T.estaVencido(t({ prioridad: 'urgente', creado: '2026-12-14T13:00:00Z' }), cfg.plazos, ahora), false);
   assert.equal(T.estaVencido(t({ prioridad: 'urgente', creado: '2026-12-01T00:00:00Z', estado: 'resuelto' }), cfg.plazos, ahora), false);
@@ -42,7 +65,7 @@ const T = await import('../public/js/tickets.js');
   const lista = [
     t({ sucursal: 'A', prioridad: 'baja' }),
     t({ sucursal: 'B', prioridad: 'urgente', creado: '2026-12-13T00:00:00Z' }), // vencido
-    t({ sucursal: 'B', area: 'mantenimiento', estado: 'en_curso', asignado: { ci: '1', nombre: 'X' } }),
+    t({ sucursal: 'B', area: 'plomeria', estado: 'en_curso', asignado: { ci: '1', nombre: 'X' } }),
     t({ sucursal: 'C', estado: 'resuelto', creado: '2026-12-10T00:00:00Z', cerrado: '2026-12-11T00:00:00Z' }),
     t({ sucursal: 'D', area: 'borrada' }),
   ];
@@ -54,30 +77,39 @@ const T = await import('../public/js/tickets.js');
   assert.equal(r.resueltos30, 1);
   assert.equal(r.promedioResolucion, 864e5);
   assert.deepEqual(r.porSucursal.map((s) => [s.sucursal, s.abiertos, s.vencidos]), [['B', 2, 1], ['A', 1, 0], ['D', 1, 0]]);
-  assert.equal(r.porArea.find((a) => a.id === 'sistemas').abiertos, 2);
+  assert.equal(r.porArea.find((a) => a.id === 'informatica').abiertos, 2);
   assert.equal(r.porArea.at(-1).nombre, 'Área eliminada'); // los de un área borrada no se pierden
   const orden = T.ordenarTickets(lista, cfg.plazos, ahora).map((x) => `${x.sucursal}-${x.prioridad}-${x.estado}`);
   assert.equal(orden[0], 'B-urgente-abierto'); // vencido primero
   assert.equal(orden.at(-1), 'C-media-resuelto'); // cerrados al final
-  assert.equal(T.puedeVer({ rol: 'comercial', areas: ['sistemas'] }, { area: 'sistemas' }), true);
-  assert.equal(T.puedeVer({ rol: 'comercial', areas: ['sistemas'] }, { area: 'seguridad' }), false);
-  assert.equal(T.puedeVer({ rol: 'comercial', areas: ['*'] }, { area: 'seguridad' }), true);
-  assert.equal(T.puedeVer({ rol: 'admin' }, { area: 'seguridad' }), true);
+
+  // Solo el admin y el moderador de tickets ven tickets; el moderador, solo sus áreas; el comercial, ninguno.
+  const mod = (areas) => ({ rol: 'moderador', areas });
+  assert.equal(T.puedeVer(mod(['informatica']), { area: 'informatica' }), true);
+  assert.equal(T.puedeVer(mod(['informatica']), { area: 'plomeria' }), false);
+  assert.equal(T.puedeVer(mod(['*']), { area: 'plomeria' }), true);
+  assert.equal(T.puedeVer({ rol: 'admin' }, { area: 'plomeria' }), true);
+  assert.equal(T.puedeVer({ rol: 'comercial', areas: ['*'] }, { area: 'plomeria' }), false);
+  assert.equal(T.usaTickets({ rol: 'comercial' }), false);
+  assert.equal(T.editaMarcas(mod(['heladeras'])), true);
+  assert.equal(T.editaMarcas(mod(['plomeria'])), false);
 }
 
 // ---------- API ----------
 const { setJSON, getJSON } = await import('../netlify/lib/store.mjs');
-const { hashPin, crearToken, createSessionCookie } = await import('../netlify/lib/auth.mjs');
+const { hashPin, crearToken, createSessionCookie, requireUser } = await import('../netlify/lib/auth.mjs');
 const api = (await import('../netlify/functions/tickets.mjs')).default;
 const usersApi = (await import('../netlify/functions/users.mjs')).default;
+const meApi = (await import('../netlify/functions/me.mjs')).default;
 
 const usuario = async (ci, nombre, rol, extra = {}) => ({ ci, nombre, rol, activo: true, ...(await hashPin('1111').then(({ hash, salt }) => ({ pinHash: hash, pinSalt: salt }))), ...extra });
 await setJSON('users', [
   await usuario('100', 'Admin', 'admin'),
-  await usuario('200', 'Sistemas Uno', 'comercial', { areas: ['sistemas'] }),
-  await usuario('300', 'Mante Uno', 'comercial', { areas: ['mantenimiento'] }),
-  await usuario('400', 'Gerente', 'comercial', { areas: ['*'] }),
-  await usuario('500', 'Sin Areas', 'comercial'),
+  await usuario('200', 'Info Uno', 'moderador', { areas: ['informatica'] }),
+  await usuario('300', 'Plomero Uno', 'moderador', { areas: ['plomeria'] }),
+  await usuario('400', 'Gerente', 'moderador', { areas: ['*'] }),
+  await usuario('500', 'Comercial', 'comercial', { areas: ['*'] }), // áreas viejas: no le dan tickets
+  await usuario('600', 'Heladeras Uno', 'moderador', { areas: ['heladeras'] }),
 ]);
 for (const suc of ['LUQUE 1', 'CAPIATA 2']) {
   await setJSON(`suc-acceso/${encodeURIComponent(suc)}`, { sucursal: suc, activo: true, pinVer: 1, equipos: [{ id: 'eq1' }] });
@@ -95,51 +127,73 @@ async function llamar(fn, metodo, ruta, { cookie = '', body } = {}) {
 const suc = (metodo, ruta, body, s = 'LUQUE 1') => llamar(api, metodo, `tickets/${ruta}`, { cookie: cookieSuc(s), body });
 const int = (ci, metodo, ruta, body) => llamar(api, metodo, `tickets/${ruta}`, { cookie: cookieUser(ci), body });
 
+// El moderador no entra a las ventas (todo lo que no lo nombra), pero sí a /api/me.
+const reqDe = (ci) => new Request('http://localhost/api/dashboard', { headers: { cookie: cookieUser(ci) } });
+await assert.rejects(requireUser(reqDe('200')), (e) => e.status === 403);
+assert.equal((await requireUser(reqDe('500'))).ci, '500');
+let r = await llamar(meApi, 'GET', 'me', { cookie: cookieUser('200') });
+assert.deepEqual([r.status, r.data.rol, r.data.areas], [200, 'moderador', ['informatica']]);
+assert.deepEqual((await llamar(meApi, 'GET', 'me', { cookie: cookieUser('500') })).data.areas, []);
+
 // PNG de 1×1 para la foto.
 const FOTO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-let r = await suc('GET', 'sucursal');
+r = await suc('GET', 'sucursal');
 assert.equal(r.status, 200);
 assert.equal(r.data.sucursal, 'LUQUE 1');
 assert.equal(r.data.tickets.length, 0);
-assert.equal(r.data.config.areas.length, 5);
+assert.equal(r.data.config.areas.length, 8);
 
 assert.equal((await llamar(api, 'GET', 'tickets/sucursal')).status, 401); // sin sesión
 assert.equal((await suc('POST', 'nuevo', { titulo: 'Algo' })).status, 400);
-assert.equal((await suc('POST', 'nuevo', { area: 'sistemas', titulo: 'PC no prende', prioridad: 'urgente', reporta: 'Ana', fotos: ['data:text/html;base64,PGI+'] })).status, 400);
+assert.equal((await suc('POST', 'nuevo', { area: 'informatica', titulo: 'PC no prende', prioridad: 'urgente', reporta: 'Ana', fotos: ['data:text/html;base64,PGI+'] })).status, 400);
 
-r = await suc('POST', 'nuevo', { area: 'sistemas', titulo: 'PC de caja no prende', descripcion: 'Desde la mañana', prioridad: 'urgente', reporta: 'Ana', contacto: '0981 000', fotos: [FOTO] });
+r = await suc('POST', 'nuevo', { area: 'informatica', titulo: 'PC de caja no prende', descripcion: 'Desde la mañana', prioridad: 'urgente', reporta: 'Ana', contacto: '0981 000', fotos: [FOTO] });
 assert.equal(r.status, 201);
 const t1 = r.data.ticket;
-assert.match(t1.numero, /^T-\d{6}-[A-Z0-9]{4}$/);
+assert.equal(t1.numero, 'INF-0001');
 assert.equal(t1.estado, 'abierto');
 assert.equal(t1.fotos.length, 1);
-r = await suc('POST', 'nuevo', { area: 'mantenimiento', titulo: 'Heladera no enfría', prioridad: 'media', reporta: 'Ana' });
+r = await suc('POST', 'nuevo', { area: 'plomeria', titulo: 'Pérdida de agua en el baño', prioridad: 'media', reporta: 'Ana' });
 const t2 = r.data.ticket;
-await suc('POST', 'nuevo', { area: 'seguridad', titulo: 'Alarma sin funcionar', prioridad: 'urgente', reporta: 'Beto' }, 'CAPIATA 2');
+assert.equal(t2.numero, 'PLO-0001');
+// El correlativo es por área, sin importar la sucursal.
+r = await suc('POST', 'nuevo', { area: 'informatica', titulo: 'Impresora sin tinta', prioridad: 'baja', reporta: 'Beto' }, 'CAPIATA 2');
+assert.equal(r.data.ticket.numero, 'INF-0002');
+// RRHH: el permiso queda con el aviso de la anticipación.
+const hoy = hoyAsuncion();
+r = await suc('POST', 'nuevo', { area: 'rrhh', prioridad: 'media', reporta: 'Beto', permiso: { persona: 'Carla Ruiz', desde: masDias(hoy, 5) } }, 'CAPIATA 2');
+assert.equal(r.status, 201);
+assert.equal(r.data.ticket.numero, 'RRHH-0001');
+assert.deepEqual([r.data.ticket.titulo, r.data.ticket.permiso.diasAntes, r.data.ticket.permiso.cumple], ['Permiso de Carla Ruiz', 5, false]);
 
-// Cada responsable ve lo de su área; el gerente y el admin, todo; sin áreas, nada.
+// Cada sucursal ve solo los suyos.
+assert.deepEqual((await suc('GET', 'sucursal')).data.tickets.map((t) => t.numero).sort(), ['INF-0001', 'PLO-0001']);
+assert.deepEqual((await suc('GET', 'sucursal', null, 'CAPIATA 2')).data.tickets.map((t) => t.numero).sort(), ['INF-0002', 'RRHH-0001']);
+
+// Cada moderador ve lo de su área; el que tiene "todas" y el admin, todo; el comercial, nada.
 r = await int('200', 'GET', 'lista');
-assert.deepEqual(r.data.tickets.map((t) => t.titulo), ['PC de caja no prende']);
+assert.deepEqual(r.data.tickets.map((t) => t.numero).sort(), ['INF-0001', 'INF-0002']);
 assert.equal(r.data.yo.veTodo, false);
 r = await int('300', 'GET', 'lista');
-assert.deepEqual(r.data.tickets.map((t) => t.titulo), ['Heladera no enfría']);
+assert.deepEqual(r.data.tickets.map((t) => t.titulo), ['Pérdida de agua en el baño']);
 r = await int('400', 'GET', 'lista');
-assert.equal(r.data.tickets.length, 3);
-assert.equal(r.data.resumen.porSucursal[0].sucursal, 'LUQUE 1');
-assert.equal(r.data.resumen.sinTomar, 3);
-assert.equal((await int('100', 'GET', 'lista')).data.tickets.length, 3);
+assert.equal(r.data.tickets.length, 4);
+assert.equal(r.data.resumen.sinTomar, 4);
+assert.equal((await int('100', 'GET', 'lista')).data.tickets.length, 4);
 assert.equal((await int('500', 'GET', 'lista')).status, 403);
-// Los responsables que se pueden asignar: admin (todas), gerente (todas) y los de cada área.
-assert.deepEqual(r.data.responsables.map((u) => u.nombre), ['Admin', 'Gerente', 'Mante Uno', 'Sistemas Uno']);
+// Los responsables que se pueden asignar: admin y moderadores (el comercial no).
+assert.deepEqual(r.data.responsables.map((u) => u.nombre), ['Admin', 'Gerente', 'Heladeras Uno', 'Info Uno', 'Plomero Uno']);
 
-// Sistemas no puede tocar el de Mantenimiento.
+// Informática no puede tocar el de Plomería.
 assert.equal((await int('200', 'POST', 'gestionar', { sucursal: 'LUQUE 1', id: t2.id, estado: 'en_curso' })).status, 404);
 // Tomarlo: pasa a En curso y queda asignado.
 r = await int('200', 'POST', 'gestionar', { sucursal: 'LUQUE 1', id: t1.id, estado: 'en_curso' });
 assert.equal(r.status, 200);
 assert.equal(r.data.ticket.estado, 'en_curso');
-assert.deepEqual(r.data.ticket.asignado, { ci: '200', nombre: 'Sistemas Uno' });
+assert.deepEqual(r.data.ticket.asignado, { ci: '200', nombre: 'Info Uno' });
+// No se puede asignar a alguien que no atiende esa área.
+assert.equal((await int('400', 'POST', 'gestionar', { sucursal: 'LUQUE 1', id: t1.id, asignar: '300' })).status, 400);
 // Sin cambios ni texto: error. Comentario solo: queda en el historial.
 assert.equal((await int('200', 'POST', 'gestionar', { sucursal: 'LUQUE 1', id: t1.id, estado: 'en_curso' })).status, 400);
 r = await int('200', 'POST', 'gestionar', { sucursal: 'LUQUE 1', id: t1.id, texto: 'Voy a las 15' });
@@ -160,17 +214,15 @@ assert.equal(r.data.ticket.cerrado, null);
 // Otra sucursal no puede comentar ni ver tickets ajenos.
 assert.equal((await suc('POST', 'comentar', { id: t1.id, texto: 'hola', nombre: 'X' }, 'CAPIATA 2')).status, 404);
 
-// Derivar a Mantenimiento: se va el responsable y Sistemas deja de verlo.
-r = await int('400', 'POST', 'gestionar', { sucursal: 'LUQUE 1', id: t1.id, area: 'mantenimiento' });
-assert.equal(r.data.ticket.area, 'mantenimiento');
-assert.equal(r.data.ticket.asignado, null);
-assert.equal((await int('200', 'GET', 'lista')).data.tickets.length, 0);
-// Asignar a alguien en particular.
+// Derivar a Plomería: se va el responsable, conserva el número e Informática deja de verlo.
+r = await int('400', 'POST', 'gestionar', { sucursal: 'LUQUE 1', id: t1.id, area: 'plomeria' });
+assert.deepEqual([r.data.ticket.area, r.data.ticket.asignado, r.data.ticket.numero], ['plomeria', null, 'INF-0001']);
+assert.equal((await int('200', 'GET', 'lista')).data.tickets.length, 1);
 r = await int('400', 'POST', 'gestionar', { sucursal: 'LUQUE 1', id: t1.id, asignar: '300' });
-assert.equal(r.data.ticket.asignado.nombre, 'Mante Uno');
+assert.equal(r.data.ticket.asignado.nombre, 'Plomero Uno');
 assert.equal(r.data.ticket.historial.at(-1).tipo, 'asignado');
 
-// Foto: la ve la sucursal dueña y quien puede ver el ticket; otra sucursal sin sesión interna, no.
+// Foto: la ve la sucursal dueña y quien puede ver el ticket; otra sucursal o el comercial, no.
 const fotoQ = `tickets/foto?suc=${encodeURIComponent('LUQUE 1')}&id=${t1.id}&f=${t1.fotos[0].id}`;
 r = await llamar(api, 'GET', fotoQ, { cookie: cookieSuc('LUQUE 1') });
 assert.equal(r.status, 200);
@@ -178,27 +230,46 @@ assert.equal(r.tipo, 'image/png');
 assert.equal((await llamar(api, 'GET', fotoQ, { cookie: cookieSuc('CAPIATA 2') })).status, 401);
 assert.equal((await llamar(api, 'GET', fotoQ, { cookie: cookieUser('300') })).status, 200);
 assert.equal((await llamar(api, 'GET', fotoQ, { cookie: cookieUser('200') })).status, 404); // ya no es de su área
+assert.equal((await llamar(api, 'GET', fotoQ, { cookie: cookieUser('500') })).status, 403);
 
-// Configuración: solo el admin; renombrar mantiene el id (y los tickets siguen en su área).
+// Marcas de heladeras: las carga el admin o quien modera Heladeras.
+assert.equal((await int('300', 'PUT', 'marcas', { marcas: ['Fricon'] })).status, 403);
+r = await int('600', 'PUT', 'marcas', { marcas: ['Imbera', 'Fricon', 'fricon'] });
+assert.deepEqual(r.data.config.marcas, ['Fricon', 'Imbera']);
+assert.equal((await suc('POST', 'nuevo', { area: 'heladeras', titulo: 'Exhibidora no enfría', prioridad: 'urgente', reporta: 'Ana' })).status, 400);
+r = await suc('POST', 'nuevo', { area: 'heladeras', titulo: 'Exhibidora no enfría', prioridad: 'urgente', reporta: 'Ana', marca: 'Imbera' });
+assert.deepEqual([r.data.ticket.numero, r.data.ticket.marca], ['HEL-0001', 'Imbera']);
+assert.deepEqual((await int('600', 'GET', 'lista')).data.tickets.map((t) => t.marca), ['Imbera']);
+
+// Configuración: solo el admin; renombrar mantiene el id y no borra las marcas.
 assert.equal((await int('400', 'PUT', 'config', { areas: [] })).status, 403);
-r = await int('100', 'PUT', 'config', { areas: [{ id: 'sistemas', nombre: 'Informática', activa: true }, { id: 'mantenimiento', nombre: 'Mantenimiento' }, { nombre: 'Compras', descripcion: 'Insumos' }], plazos: { urgente: 8 } });
-assert.deepEqual(r.data.config.areas.map((a) => a.id), ['sistemas', 'mantenimiento', 'compras']);
+r = await int('100', 'PUT', 'config', { areas: [{ id: 'informatica', prefijo: 'SIS', nombre: 'Sistemas', activa: true }, { id: 'plomeria', prefijo: 'PLO', nombre: 'Plomería' }, { id: 'heladeras', prefijo: 'HEL', nombre: 'Heladeras' }, { nombre: 'Compras', descripcion: 'Insumos' }], plazos: { urgente: 8 } });
+assert.deepEqual(r.data.config.areas.map((a) => `${a.id}:${a.prefijo}`), ['informatica:SIS', 'plomeria:PLO', 'heladeras:HEL', 'compras:COM']);
 assert.equal(r.data.config.plazos.urgente, 8);
-assert.equal((await getJSON('tickets-config')).areas[0].nombre, 'Informática');
-// La alarma quedó en un área que ya no existe: el gerente la sigue viendo, agrupada aparte.
+assert.deepEqual(r.data.config.marcas, ['Fricon', 'Imbera']);
+assert.equal((await getJSON('tickets-config')).areas[0].nombre, 'Sistemas');
+// Con el prefijo nuevo el correlativo sigue: SIS-0003.
+r = await suc('POST', 'nuevo', { area: 'informatica', titulo: 'Sin internet', prioridad: 'urgente', reporta: 'Ana' });
+assert.equal(r.data.ticket.numero, 'SIS-0003');
+// El permiso quedó en un área que ya no existe: el que ve todas lo sigue viendo, agrupado aparte.
 r = await int('400', 'GET', 'lista');
 assert.equal(r.data.resumen.porArea.at(-1).nombre, 'Área eliminada');
 // Una sucursal no puede levantar tickets para un área que no existe o está desactivada.
-assert.equal((await suc('POST', 'nuevo', { area: 'seguridad', titulo: 'Cámara rota', prioridad: 'media', reporta: 'Ana' })).status, 400);
+assert.equal((await suc('POST', 'nuevo', { area: 'electricidad', titulo: 'Sin luz', prioridad: 'media', reporta: 'Ana' })).status, 400);
 
-// Usuarios: el admin asigna las áreas que atiende cada uno ('*' = todas).
+// Usuarios: el admin elige el rol; el moderador necesita al menos un área ('*' = todas).
 const pu = (ci, body) => llamar(usersApi, 'PATCH', `users/${ci}`, { cookie: cookieUser('100'), body });
-r = await pu('500', { areas: ['compras', 'inventada'] });
-assert.equal(r.status, 200);
-assert.deepEqual(r.data.user.areas, ['compras']);
-r = await pu('500', { areas: ['compras', '*'] });
+assert.match((await pu('500', { rol: 'moderador', areas: [] })).data.error, /al menos un área/);
+r = await pu('500', { rol: 'moderador', areas: ['compras', 'inventada'] });
+assert.deepEqual([r.status, r.data.user.rol, r.data.user.areas], [200, 'moderador', ['compras']]);
+r = await pu('500', { rol: 'moderador', areas: ['compras', '*'] });
 assert.deepEqual(r.data.user.areas, ['*']);
-r = await pu('500', { areas: [] });
-assert.deepEqual(r.data.user.areas, []);
+r = await pu('500', { rol: 'comercial' });
+assert.deepEqual([r.data.user.rol, r.data.user.areas || []], ['comercial', []]);
+assert.equal((await pu('100', { rol: 'comercial' })).status, 400); // no se cambia su propio rol
+assert.equal((await pu('500', { rol: 'jefe' })).status, 400);
+r = await llamar(usersApi, 'POST', 'users', { cookie: cookieUser('100'), body: { ci: '700000', nombre: 'Nuevo Moderador', pin: '1234', rol: 'moderador' } });
+assert.equal(r.data.user.rol, 'moderador');
+assert.match(r.data.mensaje, /elegir las áreas/);
 
 console.log('tickets: todas las pruebas pasaron');

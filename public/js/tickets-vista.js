@@ -1,5 +1,5 @@
 // Piezas de HTML de los tickets que usan el portal de la sucursal y la bandeja interna.
-import { ESTADO, PRIORIDAD, estaAbierto, estaVencido, venceEn, duracion } from './tickets.js';
+import { ESTADO, PRIORIDAD, DIAS_ANTICIPACION, estaAbierto, estaVencido, venceEn, duracion } from './tickets.js';
 import { fmtFechaHora } from './calc.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,6 +24,35 @@ export function plazoHtml(t, plazos, ahora = Date.now()) {
     ? `<span class="tk-vencido">Vencido hace ${duracion(ahora - v)}</span>`
     : `<span class="muted small">Vence en ${duracion(v - ahora)}</span>`;
 }
+
+// Fecha corta: 15/12/2026.
+export const fechaCorta = (f) => f.split('-').reverse().join('/');
+
+// Aviso de anticipación de un permiso de RRHH (lo que se ve al pedirlo y en el ticket).
+// p: { diasAntes, cumple }. verbo: 'se pidió' (ticket) o 'lo estás pidiendo' (formulario).
+export function avisoPermisoHtml(p, verbo = 'Se pidió') {
+  if (!p) return '';
+  const d = `${p.diasAntes} día${p.diasAntes === 1 ? '' : 's'}`;
+  return p.cumple
+    ? `<div class="tk-permiso-aviso ok" role="status"><b>Cumple</b> los ${DIAS_ANTICIPACION} días de anticipación: ${verbo.toLowerCase()} con ${d}.</div>`
+    : `<div class="tk-permiso-aviso mal" role="status"><b>No cumple</b> los ${DIAS_ANTICIPACION} días de anticipación: ${verbo.toLowerCase()} con ${d}. RRHH lo revisa igual, pero puede no aprobarlo.</div>`;
+}
+
+// Datos propios del área: permiso (persona, fechas, anticipación) o marca de la heladera.
+export function datosAreaHtml(t) {
+  if (t.permiso) {
+    const p = t.permiso;
+    return `<div class="tk-extra"><div><span>Permiso para</span><strong>${esc(p.persona)}</strong></div>
+      <div><span>Fechas</span><strong>${fechaCorta(p.desde)}${p.hasta !== p.desde ? ` al ${fechaCorta(p.hasta)}` : ''}</strong><small>${p.dias} día${p.dias === 1 ? '' : 's'}</small></div></div>
+      ${avisoPermisoHtml(p)}`;
+  }
+  if (t.marca) return `<div class="tk-extra"><div><span>Marca de la heladera</span><strong>${esc(t.marca)}</strong></div></div>`;
+  return '';
+}
+// Chip corto para las listas.
+export const chipArea = (t) => (t.permiso
+  ? `<span class="tk-chip-permiso ${t.permiso.cumple ? 'ok' : 'mal'}" title="${t.permiso.cumple ? 'Cumple' : 'No cumple'} los ${DIAS_ANTICIPACION} días de anticipación">${t.permiso.cumple ? 'Con' : 'Sin'} ${DIAS_ANTICIPACION} días</span>`
+  : t.marca ? `<span class="tk-chip-marca">${esc(t.marca)}</span>` : '');
 
 const fotosHtml = (t, ids = []) => (ids.length
   ? `<div class="tk-fotos">${ids.map((f) => `<a href="${fotoUrl(t, f)}" target="_blank" rel="noopener"><img src="${fotoUrl(t, f)}" alt="Foto adjunta" loading="lazy"></a>`).join('')}</div>`

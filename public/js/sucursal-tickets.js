@@ -1,8 +1,11 @@
 // Portal de la sucursal · Pedidos de asistencia: levantar un ticket para un área (Sistemas, Mantenimiento…)
 // con foto y urgencia, y seguir lo que responde el responsable.
 import { api } from './api.js';
-import { PRIORIDADES, MAX_FOTOS, MAX_TITULO, MAX_TEXTO, estaAbierto, puedeReabrir, DIAS_REABRIR } from './tickets.js';
-import { esc, nombreArea, chipEstado, chipPrioridad, plazoHtml, historialHtml, hace, hayNovedad, marcarVisto } from './tickets-vista.js';
+import {
+  PRIORIDADES, MAX_FOTOS, MAX_TITULO, MAX_TEXTO, estaAbierto, puedeReabrir, DIAS_REABRIR, AREA_PERMISO, AREA_MARCA, DIAS_ANTICIPACION, anticipacion,
+} from './tickets.js';
+import { esc, nombreArea, chipEstado, chipPrioridad, chipArea, plazoHtml, historialHtml, datosAreaHtml, avisoPermisoHtml, hace, hayNovedad, marcarVisto } from './tickets-vista.js';
+import { hoyAsuncion } from './calc.js';
 import { selectorFotos } from './fotos.js';
 
 const $ = (id) => document.getElementById(id);
@@ -64,7 +67,7 @@ function tarjeta(t, d) {
     <li class="tk-item${abierto ? ' abierto' : ''}" data-tk-id="${esc(t.id)}">
       <button type="button" class="tk-item-cab" data-tk-abrir="${esc(t.id)}" aria-expanded="${abierto}">
         <span class="tk-item-titulo"><b>${esc(t.titulo)}</b>${nuevo ? ' <span class="tk-nuevo">Respuesta nueva</span>' : ''}</span>
-        <span class="tk-item-meta">${chipEstado(t)} ${chipPrioridad(t)} <span class="muted small">${esc(nombreArea(d.config, t.area))} · ${esc(t.numero)} · ${hace(t.creado)}</span></span>
+        <span class="tk-item-meta">${chipEstado(t)} ${chipPrioridad(t)} ${chipArea(t)} <span class="muted small">${esc(nombreArea(d.config, t.area))} · ${esc(t.numero)} · ${hace(t.creado)}</span></span>
         <span class="tk-item-meta small">${t.asignado ? `Lo atiende <b>${esc(t.asignado.nombre)}</b>` : estaAbierto(t) ? '<span class="muted">Todavía nadie lo tomó</span>' : ''} ${plazoHtml(t, d.config.plazos)}</span>
       </button>
       ${abierto ? detalleHtml(t, d) : ''}
@@ -76,6 +79,7 @@ function detalleHtml(t, d) {
   const comentable = !d.soloLectura && (estaAbierto(t) || reabrible);
   return `
     <div class="tk-detalle">
+      ${datosAreaHtml(t)}
       ${historialHtml(t)}
       ${comentable ? `
       <form class="tk-form tk-comentar" data-tk-comentar="${esc(t.id)}" novalidate>
@@ -106,7 +110,24 @@ function formHtml(d) {
           <label class="tk-opcion"><input type="radio" name="area" value="${esc(a.id)}"${i === 0 && areas.length === 1 ? ' checked' : ''}><span><b>${esc(a.nombre)}</b><small>${esc(a.descripcion)}</small></span></label>`).join('')}
         </div>
       </fieldset>
-      <label>¿Qué pasa? <span class="muted small">(en pocas palabras)</span>
+      <div class="tk-extra-campos" data-extra="${AREA_PERMISO}" hidden>
+        <div class="tk-fila">
+          <label>¿Quién pide el permiso? <input name="persona" maxlength="40" autocomplete="off" placeholder="Nombre y apellido"></label>
+        </div>
+        <div class="tk-fila">
+          <label>Desde <input type="date" name="desde" min="${hoyAsuncion()}"></label>
+          <label>Hasta <span class="muted small">(si es un solo día, dejalo vacío)</span><input type="date" name="hasta" min="${hoyAsuncion()}"></label>
+        </div>
+        <p class="muted small" style="margin:0">Los permisos se piden con al menos ${DIAS_ANTICIPACION} días de anticipación.</p>
+        <div id="tk-permiso-aviso"></div>
+      </div>
+      ${d.config.marcas.length ? `
+      <div class="tk-extra-campos" data-extra="${AREA_MARCA}" hidden>
+        <label>Marca de la heladera
+          <select name="marca"><option value="">Elegí la marca</option>${d.config.marcas.map((m) => `<option>${esc(m)}</option>`).join('')}</select>
+        </label>
+      </div>` : ''}
+      <label><span data-titulo-txt>¿Qué pasa?</span> <span class="muted small" data-titulo-ayuda>(en pocas palabras)</span>
         <input name="titulo" maxlength="${MAX_TITULO}" placeholder="Ej.: Heladera de lácteos no enfría" autocomplete="off">
       </label>
       <label>Detalle <span class="muted small">(opcional)</span>
@@ -141,10 +162,24 @@ function prepararForm(raiz) {
   const err = $('tk-nuevo-error');
   const mostrarError = (m) => { err.textContent = m; err.hidden = !m; };
   fotosNuevo = selectorFotos(f.querySelector('[data-tk-foto]'), f.querySelector('[data-tk-previa]'), { max: MAX_FOTOS, alError: mostrarError });
+  // Campos propios del área elegida (permiso de RRHH, marca de la heladera) y aviso de los 15 días.
+  const actualizar = () => {
+    const area = f.elements.area.value;
+    f.querySelectorAll('[data-extra]').forEach((el) => { el.hidden = el.dataset.extra !== area; });
+    const permiso = area === AREA_PERMISO;
+    f.querySelector('[data-titulo-txt]').textContent = permiso ? 'Motivo' : '¿Qué pasa?';
+    f.querySelector('[data-titulo-ayuda]').textContent = permiso ? '(opcional, ej.: trámite personal)' : '(en pocas palabras)';
+    f.elements.titulo.placeholder = permiso ? 'Ej.: Trámite en el banco' : 'Ej.: Heladera de lácteos no enfría';
+    const desde = f.elements.desde.value;
+    $('tk-permiso-aviso').innerHTML = permiso && desde ? avisoPermisoHtml(anticipacion(hoyAsuncion(), desde), 'Lo estás pidiendo') : '';
+  };
+  f.addEventListener('change', actualizar);
+  actualizar();
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const datos = Object.fromEntries(new FormData(f));
+    const { persona, desde, hasta, ...datos } = Object.fromEntries(new FormData(f));
     if (!datos.area) return mostrarError('Elegí el área que tiene que atender el pedido.');
+    if (datos.area === AREA_PERMISO) datos.permiso = { persona, desde, hasta };
     mostrarError('');
     const btn = $('tk-enviar');
     btn.disabled = true;

@@ -83,8 +83,10 @@ function readSession(req) {
 }
 
 // Verifica la sesión contra el usuario guardado (rol y estado actuales).
-// roles: lista de roles permitidos; vacío = cualquier usuario activo.
-export async function requireUser(req, roles = []) {
+// roles: lista de roles permitidos. Sin lista = los que ven las ventas (admin y comercial): el moderador de
+// tickets solo entra a lo que lo nombra (tickets y /api/me).
+export const ROLES = ['admin', 'comercial', 'moderador'];
+export async function requireUser(req, roles = ['admin', 'comercial']) {
   const { getUsers } = await import('./store.mjs');
   const session = readSession(req);
   if (!session) throw new HttpError(401, 'Sesión vencida. Ingresá de nuevo.');

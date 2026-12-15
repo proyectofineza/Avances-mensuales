@@ -1,18 +1,21 @@
 // Vista "Tickets": tablero del gerente (qué sucursales tienen más pendientes, vencidos, por área) y bandeja
 // de los responsables de área para tomar los tickets, cambiar el estado, derivarlos y comentar.
 import * as API from '../api.js';
-import { PRIORIDADES, ESTADOS, MAX_FOTOS, MAX_TEXTO, MAX_AREAS, PLAZOS_INICIALES, estaAbierto, estaVencido, duracion } from '../tickets.js';
-import { nombreArea, chipEstado, chipPrioridad, plazoHtml, historialHtml, hace, hayNovedad, marcarVisto } from '../tickets-vista.js';
+import {
+  PRIORIDADES, ESTADOS, MAX_FOTOS, MAX_TEXTO, MAX_AREAS, MAX_MARCAS, PLAZOS_INICIALES, AREA_MARCA, AREA_PERMISO, DIAS_ANTICIPACION,
+  estaAbierto, estaVencido, duracion, usaTickets as usaTicketsRol, normalizarMarcas, limpiarMarca,
+} from '../tickets.js';
+import { nombreArea, chipEstado, chipPrioridad, chipArea, plazoHtml, historialHtml, datosAreaHtml, hace, hayNovedad, marcarVisto } from '../tickets-vista.js';
 import { selectorFotos } from '../fotos.js';
 import { $, esc, handleError, showMsg, state, partesHash, leerPref, guardarPref } from './comun.js';
 import { fmtFechaHora } from '../calc.js';
 
 export const tkv = { datos: null, abierto: null };
-const FILTROS_INICIALES = { estado: 'abiertos', area: '', sucursal: '', prio: '', mios: false, q: '' };
+const FILTROS_INICIALES = { estado: 'abiertos', area: '', sucursal: '', prio: '', marca: '', mios: false, q: '' };
 let filtros = { ...FILTROS_INICIALES };
 
-// ¿Este usuario trabaja con tickets? (admin, "todas" o con alguna área)
-export const usaTickets = () => state.user?.rol === 'admin' || (state.user?.areas || []).length > 0;
+// ¿Este usuario trabaja con tickets? (admin o moderador de tickets)
+export const usaTickets = () => usaTicketsRol(state.user);
 
 export function setupTickets() {
   try { filtros = { ...FILTROS_INICIALES, ...JSON.parse(leerPref('tk-filtros', '{}')) }; } catch { /* filtros por defecto */ }
@@ -24,6 +27,14 @@ export function setupTickets() {
     if (!c.hidden) pintarConfig();
   });
   $('tk-config').addEventListener('click', onConfigClick);
+  $('tk-marcas-btn').addEventListener('click', () => {
+    const c = $('tk-marcas');
+    c.hidden = !c.hidden;
+    $('tk-marcas-btn').setAttribute('aria-expanded', String(!c.hidden));
+    if (!c.hidden) pintarMarcas();
+  });
+  $('tk-marcas').addEventListener('click', onMarcasClick);
+  $('tk-marcas').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'tk-marca-nueva') { e.preventDefault(); $('tk-marca-agregar').click(); } });
   $('tk-contenido').addEventListener('click', onClick);
   $('tk-contenido').addEventListener('input', onFiltro);
   $('tk-contenido').addEventListener('change', onFiltro);
@@ -54,6 +65,7 @@ export async function loadTickets() {
   }
   pintarBadge();
   const y = tkv.datos.yo;
+  $('tk-marcas-btn').hidden = !y.editaMarcas;
   $('tk-sub').textContent = y.veTodo
     ? 'Pedidos de asistencia que levantan las sucursales desde su portal. Ves todas las áreas.'
     : `Pedidos de asistencia de las sucursales para ${y.areas.map((a) => nombreArea(tkv.datos.config, a)).join(', ')}.`;
@@ -78,8 +90,9 @@ function filtrar(tickets) {
     if (filtros.area && t.area !== filtros.area) return false;
     if (filtros.sucursal && t.sucursal !== filtros.sucursal) return false;
     if (filtros.prio && t.prioridad !== filtros.prio) return false;
+    if (filtros.marca && t.marca !== filtros.marca) return false;
     if (filtros.mios && t.asignado?.ci !== yo) return false;
-    if (q && !`${t.numero} ${t.titulo} ${t.sucursal} ${t.reporta} ${t.descripcion}`.toLowerCase().includes(q)) return false;
+    if (q && !`${t.numero} ${t.titulo} ${t.sucursal} ${t.reporta} ${t.descripcion} ${t.marca || ''} ${t.permiso?.persona || ''}`.toLowerCase().includes(q)) return false;
     return true;
   });
 }
@@ -135,6 +148,7 @@ function render() {
         <select data-tk-filtro="area" aria-label="Área"><option value="">Todas las áreas</option>${d.config.areas.filter((a) => d.yo.veTodo || d.yo.areas.includes(a.id)).map((a) => `<option value="${esc(a.id)}"${filtros.area === a.id ? ' selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select>
         <select data-tk-filtro="sucursal" aria-label="Sucursal"><option value="">Todas las sucursales</option>${sucursales.map((s) => `<option${filtros.sucursal === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>
         <select data-tk-filtro="prio" aria-label="Urgencia"><option value="">Toda urgencia</option>${PRIORIDADES.map((p) => `<option value="${p.id}"${filtros.prio === p.id ? ' selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>
+        ${d.config.marcas.length && (d.yo.veTodo || d.yo.areas.includes(AREA_MARCA)) ? `<select data-tk-filtro="marca" aria-label="Marca de heladera"><option value="">Toda marca</option>${d.config.marcas.map((m) => `<option${filtros.marca === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>` : ''}
         <label class="tk-mios"><input type="checkbox" data-tk-filtro="mios"${filtros.mios ? ' checked' : ''}> Solo los míos</label>
         <input type="search" data-tk-filtro="q" value="${esc(filtros.q)}" placeholder="Buscar número, texto o persona" aria-label="Buscar">
       </div>
@@ -151,7 +165,7 @@ function listaHtml(lista) {
       <thead><tr><th>Ticket</th><th>Sucursal</th><th>Área</th><th>Urgencia</th><th>Estado</th><th>Responsable</th><th class="r">Plazo</th></tr></thead>
       <tbody>${lista.map((t) => `
         <tr class="tk-fila-link${estaVencido(t, d.config.plazos) ? ' tk-fila-vencida' : ''}" data-tk-abrir="${esc(t.id)}" tabindex="0">
-          <td class="t-titulo"><b>${esc(t.titulo)}</b>${hayNovedad(t, 'interno') && estaAbierto(t) ? ' <span class="tk-nuevo">Nuevo</span>' : ''}<div class="muted small">${esc(t.numero)} · ${hace(t.creado)}${t.fotos?.length ? ` · ${t.fotos.length} foto${t.fotos.length === 1 ? '' : 's'}` : ''}</div></td>
+          <td class="t-titulo"><b>${esc(t.titulo)}</b>${hayNovedad(t, 'interno') && estaAbierto(t) ? ' <span class="tk-nuevo">Nuevo</span>' : ''} ${chipArea(t)}<div class="muted small">${esc(t.numero)} · ${hace(t.creado)}${t.fotos?.length ? ` · ${t.fotos.length} foto${t.fotos.length === 1 ? '' : 's'}` : ''}</div></td>
           <td data-label="Sucursal">${esc(t.sucursal)}</td>
           <td data-label="Área">${esc(nombreArea(d.config, t.area))}</td>
           <td data-label="Urgencia">${chipPrioridad(t)}</td>
@@ -226,6 +240,7 @@ function abrirTicket(id, cambiarHash = true) {
       <div><span>Número</span><strong>${esc(t.numero)}</strong></div>
       <div><span>Levantado</span><strong>${esc(fmtFechaHora(t.creado))}</strong></div>
     </div>
+    ${datosAreaHtml(t)}
     ${abierto && t.asignado?.ci !== yo.ci ? `<button class="btn btn-primary tk-tomar" type="button" data-tk-tomar>${t.asignado ? 'Tomarlo yo' : 'Tomarlo'}</button>` : ''}
     <form class="tk-form tk-gestion" id="tk-gestion" novalidate>
       <h3>Actualizar</h3>
@@ -319,12 +334,13 @@ function pintarConfig() {
   borrador = borrador || structuredClone(c);
   $('tk-config').innerHTML = `
     <h2>Áreas y plazos</h2>
-    <p class="muted small" style="margin:4px 0 12px">Las áreas son las que la sucursal elige al levantar un pedido. Una área desactivada ya no se ofrece, pero sus tickets siguen visibles. Quién atiende cada área se marca en <a href="#usuarios">Usuarios → Tickets</a>.</p>
+    <p class="muted small" style="margin:4px 0 12px">Las áreas son las que la sucursal elige al levantar un pedido. Una área desactivada ya no se ofrece, pero sus tickets siguen visibles. El <b>prefijo</b> numera los tickets del área en forma correlativa (ELE-0001, ELE-0002…). Quién atiende cada área se marca en <a href="#usuarios">Usuarios → Rol</a> (moderador de tickets).</p>
     <div class="table-wrap"><table class="esp-tabla tk-areas-tabla">
-      <thead><tr><th>Área</th><th>Qué entra (lo ve la sucursal)</th><th>Activa</th><th></th></tr></thead>
+      <thead><tr><th>Área</th><th>Prefijo</th><th>Qué entra (lo ve la sucursal)</th><th>Activa</th><th></th></tr></thead>
       <tbody>${borrador.areas.map((a, i) => `
         <tr>
           <td><input data-cfg="nombre" data-i="${i}" maxlength="30" value="${esc(a.nombre)}" aria-label="Nombre del área ${i + 1}"></td>
+          <td><input class="tk-prefijo" data-cfg="prefijo" data-i="${i}" maxlength="5" value="${esc(a.prefijo || '')}" aria-label="Prefijo de ${esc(a.nombre)}"></td>
           <td><input data-cfg="descripcion" data-i="${i}" maxlength="100" value="${esc(a.descripcion)}" aria-label="Qué entra en ${esc(a.nombre)}"></td>
           <td><input type="checkbox" data-cfg="activa" data-i="${i}"${a.activa ? ' checked' : ''} aria-label="${esc(a.nombre)} activa"></td>
           <td class="r">${a.nueva ? `<button class="btn btn-sm" type="button" data-cfg-quitar="${i}">Quitar</button>` : ''}</td>
@@ -346,7 +362,7 @@ function leerBorrador() {
 }
 
 async function onConfigClick(e) {
-  if (e.target.closest('[data-cfg-agregar]')) { leerBorrador(); borrador.areas.push({ id: '', nombre: '', descripcion: '', activa: true, nueva: true }); pintarConfig(); return; }
+  if (e.target.closest('[data-cfg-agregar]')) { leerBorrador(); borrador.areas.push({ id: '', prefijo: '', nombre: '', descripcion: '', activa: true, nueva: true }); pintarConfig(); return; }
   const q = e.target.closest('[data-cfg-quitar]');
   if (q) { leerBorrador(); borrador.areas.splice(Number(q.dataset.cfgQuitar), 1); pintarConfig(); return; }
   if (e.target.closest('[data-cfg-descartar]')) { borrador = null; pintarConfig(); return; }
@@ -365,4 +381,42 @@ async function onConfigClick(e) {
   } catch (err) {
     handleError(err, msg);
   }
+}
+
+// ---------- Marcas de heladeras (admin o quien modera Heladeras) ----------
+
+function pintarMarcas() {
+  const m = tkv.datos?.config?.marcas || [];
+  $('tk-marcas').innerHTML = `
+    <h2>Marcas de heladeras</h2>
+    <p class="muted small" style="margin:4px 0 12px">La sucursal elige una de estas marcas al pedir asistencia para una heladera. Quitar una marca no cambia los tickets que ya la tienen.</p>
+    <ul class="tk-marcas-lista">${m.length ? m.map((x) => `<li><span>${esc(x)}</span><button class="btn btn-sm" type="button" data-marca-quitar="${esc(x)}" aria-label="Quitar ${esc(x)}">Quitar</button></li>`).join('') : '<li class="muted">Todavía no hay marcas: mientras no haya, la sucursal no elige marca.</li>'}</ul>
+    <div class="tk-fila" style="margin-top:12px">
+      <label>Nueva marca<input id="tk-marca-nueva" maxlength="30" autocomplete="off" placeholder="Ej.: Fricon"></label>
+      <button class="btn btn-primary" type="button" id="tk-marca-agregar"${m.length >= MAX_MARCAS ? ' disabled' : ''}>Agregar</button>
+    </div>
+    <div class="alert form-msg" id="tk-marcas-msg" hidden></div>`;
+}
+
+async function guardarMarcas(marcas, texto) {
+  try {
+    const { config } = await API.saveMarcasTickets(marcas);
+    tkv.datos.config = config;
+    pintarMarcas();
+    showMsg($('tk-marcas-msg'), texto, true);
+    render();
+  } catch (err) {
+    handleError(err, $('tk-marcas-msg'));
+  }
+}
+
+function onMarcasClick(e) {
+  const actuales = tkv.datos.config.marcas;
+  const q = e.target.closest('[data-marca-quitar]');
+  if (q) return guardarMarcas(actuales.filter((m) => m !== q.dataset.marcaQuitar), `Se quitó ${q.dataset.marcaQuitar}.`);
+  if (!e.target.closest('#tk-marca-agregar')) return;
+  const nueva = limpiarMarca($('tk-marca-nueva').value);
+  if (!nueva) return showMsg($('tk-marcas-msg'), 'Escribí la marca.', false);
+  if (actuales.some((m) => m.toLowerCase() === nueva.toLowerCase())) return showMsg($('tk-marcas-msg'), `${nueva} ya está en la lista.`, false);
+  guardarMarcas(normalizarMarcas([...actuales, nueva]), `Se agregó ${nueva}.`);
 }

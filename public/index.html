@@ -90,7 +90,7 @@
     // Si llegó desde un link a una sección (por ejemplo el aviso de Teams), vuelve a esa sección.
     // Acepta también la pestaña interna (#sucursales/matriz); la app descarta lo que no reconozca.
     const pedida = /^#[a-z]+(\/[a-z]+)?$/.test(location.hash) ? location.hash.slice(1) : null;
-    const destino = (rol) => (pedida ? `app.html#${pedida}` : rol === 'admin' ? 'app.html#ventas' : 'app.html#dashboard');
+    const destino = (rol) => (pedida ? `app.html#${pedida}` : rol === 'admin' ? 'app.html#ventas' : rol === 'moderador' ? 'app.html#tickets' : 'app.html#dashboard');
 
     me().then((u) => location.replace(destino(u.rol))).catch(() => {});
 

@@ -59,7 +59,7 @@ export function setupUsuarios() {
 
     if (accion === 'reset') { resetCi = ci; supCi = null; areasCi = null; renderUsers(); $('reset-pin')?.focus(); return; }
     if (accion === 'supervisor') { supCi = ci; resetCi = null; areasCi = null; await cargarSupervisores(); renderUsers(); $('sup-input')?.focus(); return; }
-    if (accion === 'areas') { areasCi = ci; resetCi = null; supCi = null; await cargarAreasTickets(); renderUsers(); return; }
+    if (accion === 'rol') { areasCi = ci; resetCi = null; supCi = null; await cargarAreasTickets(); renderUsers(); return; }
     if (accion === 'cancelar') { resetCi = null; supCi = null; areasCi = null; renderUsers(); return; }
     if (accion === 'eliminar' && !confirm(`¿Eliminar a ${btn.dataset.nombre}? Esta acción no se puede deshacer: para volver a darle acceso habría que crearlo de nuevo.`)) return;
 
@@ -74,9 +74,10 @@ export function setupUsuarios() {
       } else if (accion === 'guardar-sup' || accion === 'quitar-sup') {
         res = await API.updateUser(ci, { supervisor: accion === 'quitar-sup' ? '' : $('sup-input').value });
         supCi = null;
-      } else if (accion === 'guardar-areas') {
-        const areas = [...document.querySelectorAll('#areas-tk input:checked')].map((x) => x.value);
-        res = await API.updateUser(ci, { areas });
+      } else if (accion === 'guardar-rol') {
+        const rol = document.querySelector('#areas-tk input[name="rol"]:checked')?.value;
+        const areas = [...document.querySelectorAll('#areas-tk input[data-area]:checked')].map((x) => x.value);
+        res = await API.updateUser(ci, { rol, areas });
         areasCi = null;
       } else if (accion === 'eliminar') {
         res = await API.eliminarUsuario(ci);
@@ -111,6 +112,12 @@ export function setupUsuarios() {
   // Contador de solicitudes en la pestaña, aunque se entre por otra vista.
   API.getUsers().then((users) => { state.users = users; actualizarBadge(); }).catch(() => {});
 
+  // Las áreas solo se eligen para el moderador de tickets.
+  $('users-body').addEventListener('change', (e) => {
+    if (e.target.name !== 'rol') return;
+    const areas = document.querySelector('#areas-tk .rol-areas');
+    if (areas) areas.hidden = e.target.value !== 'moderador';
+  });
   $('users-body').addEventListener('input', (e) => {
     if (e.target.id === 'reset-pin') e.target.value = e.target.value.replace(/\D/g, '');
   });
@@ -209,14 +216,24 @@ export function renderUsers() {
           <button class="btn btn-sm" data-accion="cancelar" data-ci="${esc(u.ci)}">Cancelar</button>
         </div>`;
     } else if (areasCi === u.ci) {
-      // Áreas de tickets que atiende: ve y gestiona solo esas; "Todas" ve el tablero completo (gerente).
+      // Rol. El moderador de tickets ve y gestiona solo sus áreas ("Todas" = tablero completo, como un gerente)
+      // y no ve las ventas.
       const tiene = new Set(u.areas || []);
+      const propio = u.ci === state.user.ci;
+      const rolOp = (r, nombre, ayuda) => `<label class="rol-op"><input type="radio" name="rol" value="${r}"${u.rol === r ? ' checked' : ''}${propio && u.rol !== r ? ' disabled' : ''}> <b>${nombre}</b> <span class="muted small">${ayuda}</span></label>`;
       acciones = `
         <div class="areas-tk" id="areas-tk">
-          <label><input type="checkbox" value="*"${tiene.has('*') ? ' checked' : ''}> <b>Todas</b> <span class="muted small">(gerente: ve todo)</span></label>
-          ${(areasTickets || []).map((a) => `<label><input type="checkbox" value="${esc(a.id)}"${tiene.has(a.id) ? ' checked' : ''}> ${esc(a.nombre)}</label>`).join('')}
+          <div class="rol-ops">
+            ${rolOp('comercial', 'Comercial', 've las ventas')}
+            ${rolOp('admin', 'Administrador', 'todo')}
+            ${rolOp('moderador', 'Moderador de tickets', 'solo los tickets de sus áreas')}
+          </div>
+          <div class="rol-areas"${u.rol === 'moderador' ? '' : ' hidden'}>
+            <label><input type="checkbox" data-area value="*"${tiene.has('*') ? ' checked' : ''}> <b>Todas</b> <span class="muted small">(gerente: ve todo)</span></label>
+            ${(areasTickets || []).map((a) => `<label><input type="checkbox" data-area value="${esc(a.id)}"${tiene.has(a.id) ? ' checked' : ''}> ${esc(a.nombre)}</label>`).join('')}
+          </div>
           <span class="areas-tk-btns">
-            <button class="btn btn-primary btn-sm" data-accion="guardar-areas" data-ci="${esc(u.ci)}">Guardar</button>
+            <button class="btn btn-primary btn-sm" data-accion="guardar-rol" data-ci="${esc(u.ci)}">Guardar</button>
             <button class="btn btn-sm" data-accion="cancelar" data-ci="${esc(u.ci)}">Cancelar</button>
           </span>
         </div>`;
@@ -229,7 +246,7 @@ export function renderUsers() {
         <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center">
           <button class="btn btn-sm" data-accion="reset" data-ci="${esc(u.ci)}">Restablecer PIN</button>
           <button class="btn btn-sm" data-accion="supervisor" data-ci="${esc(u.ci)}" title="Marcarlo como supervisor de sucursales: al entrar ve primero las suyas">Supervisor</button>
-          <button class="btn btn-sm" data-accion="areas" data-ci="${esc(u.ci)}" title="Áreas de tickets de sucursales que atiende">Tickets</button>
+          <button class="btn btn-sm" data-accion="rol" data-ci="${esc(u.ci)}" title="Comercial, administrador o moderador de tickets (y sus áreas)">Rol</button>
           ${toggle}
         </div>`;
     }
@@ -237,7 +254,7 @@ export function renderUsers() {
       <tr>
         <td style="white-space:nowrap" data-label="Cédula">${fmtCI(u.ci)}</td>
         <td class="t-titulo">${esc(u.nombre)}</td>
-        <td data-label="Rol">${ROL_TEXTO[u.rol] || esc(u.rol)}${u.supervisor ? `<div class="muted small">Supervisor: ${esc(u.supervisor)}</div>` : ''}${(u.areas || []).length ? `<div class="muted small">Tickets: ${esc(nombresAreas(u.areas))}</div>` : ''}</td>
+        <td data-label="Rol">${ROL_TEXTO[u.rol] || esc(u.rol)}${u.supervisor ? `<div class="muted small">Supervisor: ${esc(u.supervisor)}</div>` : ''}${u.rol === 'moderador' ? `<div class="muted small">${(u.areas || []).length ? `Áreas: ${esc(nombresAreas(u.areas))}` : 'Sin áreas: tocá Rol para elegirlas'}</div>` : ''}</td>
         <td class="t-chip"><span class="chip ${u.activo ? 'ok' : 'off'}">${u.activo ? 'Activo' : 'Inactivo'}</span></td>
         <td style="white-space:nowrap" data-label="Última conexión">${conexionHtml(u)}</td>
         <td class="r t-acciones">${acciones}</td>

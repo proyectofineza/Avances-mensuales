@@ -42,6 +42,9 @@ En todas las tablas (Cargar ventas, Ritmo necesario) Baratote figura como **unid
 |---------------|-----------------------------------------------------------------------|
 | `admin`       | Cargar ventas y publicar; alta/activar/desactivar usuarios; ver dashboard |
 | `comercial`   | Solo ver el dashboard                                                  |
+| `moderador`   | Moderador de tickets: solo la pestaña Tickets, con los tickets de sus áreas (`areas`, `'*'` = todas). No ve las ventas (el servidor le niega todo lo que no lo nombra: `requireUser` sin lista = admin y comercial) |
+
+- Las **sucursales** no son usuarios: entran a su propio portal (sucursal.html) con PIN + equipo autorizado y solo ven sus ventas y sus pedidos de asistencia.
 
 - Un usuario **inactivo** no puede ingresar (mensaje: "Tu usuario está desactivado. Consultá con el administrador.").
 - Un admin **no puede desactivarse a sí mismo** (en su fila se muestra "Sesión actual").
@@ -556,12 +559,16 @@ Cargar las variables de entorno antes del primer deploy. Probar localmente con `
 
 ### 12.40 Tickets de sucursales (pedidos de asistencia)
 - **Sucursal** (sucursal.html → pestaña **Pedidos de asistencia**): levanta un pedido eligiendo área, urgencia (urgente / media / baja), título, detalle, quién reporta, contacto y hasta 4 fotos (se achican en el navegador a JPEG ≤ 650 KB). Ve sus pedidos abiertos y los últimos 20 cerrados con todo el historial, puede comentar y **reabrir** uno resuelto durante 7 días. La pestaña avisa "N nueva(s)" cuando le respondieron (marca de leído en el equipo, `localStorage`).
-- **Responsables**: en Usuarios → **Tickets** el admin marca qué áreas atiende cada usuario, o **Todas** (`areas: ['*']`, para el gerente). Admin ve todo. Con áreas aparece la pestaña **Tickets** en el menú (número = sin tomar).
+- Cada sucursal ve **solo sus** pedidos (un blob por sucursal y la sesión del portal de la sucursal).
+- **Responsables**: en Usuarios → **Rol** el admin elige Comercial, Administrador o **Moderador de tickets** y, para el moderador, qué áreas atiende o **Todas** (`areas: ['*']`, para el gerente). El moderador entra directo a Tickets y no ve las ventas; el comercial no ve Tickets. Admin ve todo. El número de la pestaña Tickets = sin tomar. Solo se puede asignar un ticket a alguien que atiende esa área.
 - **Tickets** (app.html#tickets): KPIs (abiertos, vencidos, urgentes, resueltos en 30 días con tiempo promedio), **Sucursales con más pendientes**, **Por área**, filtros (estado, área, sucursal, urgencia, solo los míos, búsqueda) y la lista. El panel del ticket permite **Tomarlo**, cambiar estado (abierto, en curso, en espera, resuelto, cancelado), derivar a otra área (se va el responsable), asignar responsable, comentar y adjuntar fotos. Resolver o cancelar pide contar qué se hizo. Enlace directo `#tickets/<id>`.
 - **Plazos** desde que se levanta: urgente 24 h, media 72 h, baja 168 h (editables). Un ticket abierto que pasó su plazo cuenta como **vencido**.
-- **Áreas** iniciales: Sistemas, Mantenimiento, Seguridad, Auditoría, Otros. El admin las edita en Tickets → **Áreas y plazos** (nombre, qué entra, activa); al renombrar se conserva el id y los tickets siguen asociados. Los tickets de un área borrada aparecen como "Área eliminada".
+- **Áreas** iniciales (con su prefijo): Electricidad (ELE), Plomería (PLO), RRHH (RRHH), Albañilería (ALB), Informática (INF), Auditoría (AUD), POS Dinelco o Bancard (POS), Heladeras (HEL). El admin las edita en Tickets → **Configurar áreas** (nombre, prefijo, qué entra, activa); al renombrar se conserva el id y los tickets siguen asociados. Los tickets de un área borrada aparecen como "Área eliminada".
+- **Número correlativo por área**: prefijo + número (ELE-0001, ELE-0002…), sin importar la sucursal (`tickets-numeros`). El número no cambia si el ticket se deriva a otra área; si se cambia el prefijo, el correlativo sigue.
+- **RRHH (solicitud de permiso)**: la sucursal indica quién pide el permiso, desde y hasta (máx. 90 días, no antes de hoy); el motivo es opcional (el título queda "Permiso de …"). Aviso al pedirlo y en el ticket: **cumple / no cumple los 15 días de anticipación** (días entre hoy y "desde", hora de Asunción). No cumple no bloquea: RRHH decide. En las listas, chip "Con 15 días" / "Sin 15 días".
+- **Heladeras por marca**: Tickets → **Marcas de heladeras** (admin o quien modera Heladeras) para ir agregando o quitando marcas. Con marcas cargadas, la sucursal tiene que elegir una; filtro "Toda marca" en la lista.
 - **Teams**: aviso al levantar un ticket y al reabrirlo (si `TEAMS_WEBHOOK_URL` está configurado), con enlace al ticket.
-- Datos en Blobs: `tickets/<SUCURSAL>` (`{ sucursal, rev, tickets }`, escritura con verificación de `rev` y reintentos), `tickets-config`, `ticket-foto/<ticket>-<foto>`. API `/api/tickets/:accion` (`netlify/functions/tickets.mjs`); reglas en `public/js/tickets.js`; pruebas en `tests/tickets.test.mjs`.
+- Datos en Blobs: `tickets/<SUCURSAL>` (`{ sucursal, rev, tickets }`, escritura con verificación de `rev` y reintentos), `tickets-config` (`areas`, `plazos`, `marcas`), `tickets-numeros`, `ticket-foto/<ticket>-<foto>`. API `/api/tickets/:accion` (`netlify/functions/tickets.mjs`); reglas en `public/js/tickets.js`; pruebas en `tests/tickets.test.mjs`.
 
 ## 13. Fuera de alcance (por ahora)
 - Integración automática con el sistema de ventas (la carga es manual).

@@ -59,6 +59,7 @@ export const getTickets = () => api('GET', 'tickets/lista');
 export const gestionarTicket = (datos) => api('POST', 'tickets/gestionar', datos);
 export const getConfigTickets = () => api('GET', 'tickets/config');
 export const saveConfigTickets = (config) => api('PUT', 'tickets/config', config);
+export const saveMarcasTickets = (marcas) => api('PUT', 'tickets/marcas', { marcas });
 export const getUsers = () => api('GET', 'users');
 export const createUser = (user) => api('POST', 'users', user);
 export const updateUser = (ci, changes) => api('PATCH', `users/${encodeURIComponent(ci)}`, changes);

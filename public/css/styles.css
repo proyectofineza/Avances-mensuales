@@ -1662,3 +1662,33 @@ kbd {
   .tk-fotos img { width: 80px; height: 80px; }
   .areas-tk { justify-content: flex-start; }
 }
+
+/* Tickets: rol moderador, áreas con datos propios (permiso de RRHH, marca de heladera), marcas */
+.rol-moderador .nav-inferior { display: none !important; }
+@media (max-width: 900px) {
+  .rol-moderador .menu-btn { display: inline-flex; }
+  .rol-moderador .principal { padding-bottom: 24px; }
+}
+.rol-ops { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.rol-ops label, .rol-areas label { white-space: normal; }
+.rol-areas { display: flex; gap: 6px 14px; flex-wrap: wrap; width: 100%; padding: 8px 0 0 22px; border-top: 1px solid var(--border); }
+.tk-extra-campos { display: grid; gap: 10px; padding: 12px; border-radius: var(--r-ctl); border: 1px dashed var(--vidrio-borde-2); }
+.tk-permiso-aviso { padding: 8px 12px; border-radius: 10px; font-size: 14px; margin-top: 8px; }
+.tk-permiso-aviso.ok { background: var(--logro-bg); color: var(--logro-fg); }
+.tk-permiso-aviso.mal { background: var(--risk-bg); color: var(--risk-fg); }
+.tk-extra { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 12px 0 0; }
+.tk-extra > div { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--vidrio-2); border: 1px solid var(--vidrio-borde); }
+.tk-extra span, .tk-extra small { color: var(--text-2); font-size: 12px; }
+.tk-chip-permiso, .tk-chip-marca { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.tk-chip-permiso.ok { background: var(--logro-bg); color: var(--logro-fg); }
+.tk-chip-permiso.mal { background: var(--risk-bg); color: var(--risk-fg); }
+.tk-chip-marca { background: var(--track); color: var(--text); }
+#tk-marcas { margin-bottom: 16px; }
+.tk-marcas-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.tk-marcas-lista li { display: inline-flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 999px; background: var(--vidrio-2); border: 1px solid var(--vidrio-borde); }
+.tk-marcas-lista li.muted { padding: 4px 0; background: none; border: 0; }
+.tk-areas-tabla input.tk-prefijo { min-width: 70px; width: 80px; text-transform: uppercase; }
+.areas-tk { justify-content: flex-start; text-align: left; }
+.areas-tk input[type="radio"], .areas-tk input[type="checkbox"] { width: 16px; height: 16px; padding: 0; flex: none; margin: 0; accent-color: var(--primary); }
+.rol-ops label { display: flex; gap: 8px; align-items: baseline; }
+.areas-tk-btns { width: 100%; justify-content: flex-end; }

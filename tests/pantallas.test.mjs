@@ -206,7 +206,7 @@ try {
   });
   await prueba(admin, 'admin · configurar áreas de tickets', async () => {
     await admin.eval(`document.getElementById('tk-config-btn').click()`);
-    assert.equal(await admin.eval(`document.querySelectorAll('.tk-areas-tabla tbody tr').length`), 5);
+    assert.equal(await admin.eval(`document.querySelectorAll('.tk-areas-tabla tbody tr').length`), 8);
     await admin.eval(`document.querySelector('[data-cfg-agregar]').click()`);
     await admin.eval(`(() => { const i = document.querySelector('.tk-areas-tabla tbody tr:last-child [data-cfg="nombre"]'); i.value = 'Compras'; })()`);
     await admin.eval(`document.querySelector('[data-cfg-guardar]').click()`);
@@ -214,14 +214,22 @@ try {
     assert.match(await textoDe(admin, '#tk-config-msg'), /Guardado/);
     await admin.eval(`document.getElementById('tk-config-btn').click()`);
   });
-  await prueba(admin, 'admin · marcar a un usuario como responsable de Sistemas', async () => {
+  await prueba(admin, 'admin · hacer a un usuario moderador de tickets de Informática', async () => {
     await irA(admin, '#usuarios');
-    await admin.eval(`document.querySelector('[data-accion="areas"][data-ci="${USUARIOS.comercial.ci}"]').click()`);
+    await admin.eval(`document.querySelector('[data-accion="rol"][data-ci="${USUARIOS.moderador.ci}"]').click()`);
     await admin.quieta();
-    assert.ok(await admin.eval(`document.querySelectorAll('#areas-tk input').length`) >= 7, 'faltan las áreas (Todas + 6)');
-    await admin.eval(`document.querySelector('#areas-tk input[value="sistemas"]').click(); document.querySelector('[data-accion="guardar-areas"]').click()`);
+    assert.equal(await visible(admin, '#areas-tk .rol-areas'), false, 'las áreas solo se eligen para el moderador');
+    await admin.eval(`(() => { const r = document.querySelector('#areas-tk input[name="rol"][value="moderador"]'); r.click(); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    assert.ok(await visible(admin, '#areas-tk .rol-areas'), 'no aparecieron las áreas');
+    assert.equal(await admin.eval(`document.querySelectorAll('#areas-tk input[data-area]').length`), 10, 'faltan las áreas (Todas + 8 + Compras)');
+    // Sin áreas no se puede.
+    await admin.eval(`document.querySelector('[data-accion="guardar-rol"]').click()`);
     await admin.quieta();
-    assert.match(await textoDe(admin, '#users-body'), /Tickets: Sistemas/);
+    assert.match(await textoDe(admin, '#users-msg'), /al menos un área/);
+    admin.errores.length = 0; // el 400 esperado
+    await admin.eval(`document.querySelector('#areas-tk input[value="informatica"]').click(); document.querySelector('[data-accion="guardar-rol"]').click()`);
+    await admin.quieta();
+    assert.match(await textoDe(admin, '#users-body'), /Moderador de tickets\s*Áreas: Informática/);
   });
 
   const SUC = servidor.datos.sucursales[0];
@@ -252,9 +260,21 @@ try {
     // Sin área: avisa.
     await suc.eval(`document.getElementById('tk-enviar').click()`);
     assert.match(await textoDe(suc, '#tk-nuevo-error'), /Elegí el área/);
+    // RRHH: pide persona y fechas, y avisa si no se cumplen los 15 días de anticipación.
+    const dia = (n) => `new Date(Date.now() + ${n} * 864e5).toISOString().slice(0, 10)`;
+    await suc.eval(`(() => {
+      const f = document.getElementById('tk-nuevo-form');
+      f.querySelector('input[name="area"][value="rrhh"]').click();
+      f.persona.value = 'Carla Ruiz';
+      f.desde.value = ${dia(3)}; f.desde.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    assert.ok(await visible(suc, '[data-extra="rrhh"]'), 'faltan los datos del permiso');
+    assert.match(await textoDe(suc, '#tk-permiso-aviso'), /No cumple los 15 días/);
+    await suc.eval(`(() => { const f = document.getElementById('tk-nuevo-form'); f.desde.value = ${dia(20)}; f.desde.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    assert.match(await textoDe(suc, '#tk-permiso-aviso'), /Cumple los 15 días/);
     await suc.eval(`(async () => {
       const f = document.getElementById('tk-nuevo-form');
-      f.querySelector('input[name="area"][value="sistemas"]').click();
+      f.querySelector('input[name="area"][value="informatica"]').click();
       f.querySelector('input[name="prioridad"][value="urgente"]').click();
       f.titulo.value = 'PC de caja no prende';
       f.descripcion.value = 'Desde la mañana no arranca';
@@ -268,7 +288,8 @@ try {
     assert.equal(await suc.eval(`document.querySelectorAll('#tk-nuevo-form .tk-mini').length`), 1, 'no se mostró la foto');
     await suc.eval(`document.getElementById('tk-enviar').click()`);
     await suc.quieta();
-    assert.match(await textoDe(suc, '.tk-aviso'), /Listo: se envió el pedido T-\d{6}-/);
+    assert.equal(await visible(suc, '[data-extra="rrhh"]'), false, 'los datos del permiso siguen a la vista');
+    assert.match(await textoDe(suc, '.tk-aviso'), /Listo: se envió el pedido INF-0001\./);
     assert.match(await textoDe(suc, '.tk-lista'), /PC de caja no prende/);
     assert.equal(await suc.eval(`document.querySelectorAll('.tk-fotos img').length`), 1, 'falta la foto en el historial');
     assert.equal(await suc.eval(`document.querySelector('.tk-fotos img').naturalWidth > 0`), true, 'la foto no carga');
@@ -371,13 +392,10 @@ try {
     assert.match(await textoDe(com, '.an-meta'), /Objetivo anual/);
     assert.equal(await com.eval(`!!document.getElementById('meta-crec')`), false);
   });
-  await prueba(com, 'comercial responsable de Sistemas · ve sus tickets', async () => {
-    assert.ok(await com.eval(`!document.querySelector('.tab[data-view="tickets"]').hidden`), 'no ve la pestaña Tickets');
+  await prueba(com, 'comercial · no ve Tickets', async () => {
+    assert.ok(await com.eval(`document.querySelector('.tab[data-view="tickets"]').hidden`), 'el comercial no debería ver Tickets');
     await irA(com, '#tickets');
-    assert.match(await textoDe(com, '#tk-sub'), /para Sistemas/);
-    assert.match(await textoDe(com, '#tk-lista'), /PC de caja no prende/);
-    assert.equal(await visible(com, '#tk-config-btn'), false, 'no debería poder configurar las áreas');
-    assert.ok(await anchoSobra(com) <= 1, 'la página se sale de ancho');
+    assert.equal(await com.eval('location.hash'), '#dashboard');
   });
   for (const hash of ['#sucursales/resumen', '#sucursales/ranking', '#cierre', '#anual']) {
     await prueba(com, `comercial · ${hash}`, async () => {
@@ -386,6 +404,33 @@ try {
     });
   }
   await com.cerrar();
+
+  // ---------- Moderador de tickets: solo Tickets, solo su área ----------
+  const mod = await chrome.nuevaPestana();
+  await mod.tamano(1366, 900);
+  await ingresar(mod, 'moderador');
+  await mod.ir(`${servidor.url}/app.html`);
+  await prueba(mod, 'moderador · entra directo a Tickets y solo ve esa pestaña', async () => {
+    assert.equal(await mod.eval('location.hash'), '#tickets');
+    assert.deepEqual(await mod.eval(`[...document.querySelectorAll('#tabs .tab')].filter((t) => !t.hidden).map((t) => t.dataset.view)`), ['tickets']);
+    assert.match(await textoDe(mod, '#tk-sub'), /para Informática/);
+    assert.match(await textoDe(mod, '#tk-lista'), /PC de caja no prende/);
+    assert.equal(await visible(mod, '#tk-config-btn'), false, 'no debería poder configurar las áreas');
+  });
+  await prueba(mod, 'moderador · no entra a las ventas', async () => {
+    await irA(mod, '#dashboard');
+    assert.equal(await mod.eval('location.hash'), '#tickets');
+    assert.equal(await mod.eval(`fetch('/api/dashboard').then((r) => r.status)`), 403);
+    mod.errores.length = 0; // el 403 esperado
+  });
+  await prueba(mod, 'moderador celular · sin barra inferior, con menú', async () => {
+    await mod.tamano(375, 812, true);
+    await mod.ir(`${servidor.url}/app.html#tickets`);
+    assert.equal(await visible(mod, '.nav-inferior'), false);
+    assert.ok(await visible(mod, '#menu-btn'), 'sin el botón de menú no puede salir');
+    assert.ok(await anchoSobra(mod) <= 1, 'la página se sale de ancho');
+  });
+  await mod.cerrar();
 } finally {
   await chrome.cerrar();
   await servidor.cerrar();

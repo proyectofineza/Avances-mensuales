@@ -4,7 +4,7 @@ import { calcularReporte } from './calc.js';
 import { anual, loadAnual, setupAnual } from './vistas/anual.js';
 import { setupBuscador } from './vistas/buscador.js';
 import { cierre, loadCierre, setupCierre } from './vistas/cierre.js';
-import { $, ROL_TEXTO, VISTAS, contarNumeros, currentView, guardarPref, isAdmin, partesHash, sinMovimiento, state } from './vistas/comun.js';
+import { $, ROL_TEXTO, VISTAS, contarNumeros, currentView, guardarPref, isAdmin, isModerador, partesHash, sinMovimiento, state } from './vistas/comun.js';
 import { planHtml, refreshDashboard } from './vistas/dashboard.js';
 import { loadObjetivos, objetivos, setupObjetivos } from './vistas/objetivos.js';
 import { elegirSubSucursal, loadSucursales, setupSucursales, suc } from './vistas/sucursales.js';
@@ -31,6 +31,12 @@ async function init() {
   // En la barra del celular, los comerciales usan el lugar de Cargar y Usuarios para el Comparativo anual.
   document.querySelectorAll('.solo-comercial').forEach((el) => { el.hidden = isAdmin(); });
   document.querySelectorAll('.solo-tickets').forEach((el) => { el.hidden = !usaTickets(); });
+  // El moderador de tickets no ve las ventas: solo la pestaña Tickets, sin buscador ni barra inferior.
+  if (isModerador()) {
+    document.querySelectorAll('.tab[data-view]').forEach((el) => { if (el.dataset.view !== 'tickets') el.hidden = true; });
+    document.querySelectorAll('[data-buscar], .nav-inferior').forEach((el) => { el.hidden = true; });
+    document.body.classList.add('rol-moderador');
+  }
   setupTeclas(); // después de mostrar/ocultar las pantallas de cada rol, para numerar solo las visibles
 
   $('btn-salir').addEventListener('click', async () => {
@@ -61,10 +67,12 @@ async function init() {
     setupVentas();
     setupUsuarios();
   }
-  setupSucursales();
-  setupBuscador();
-  setupCierre();
-  setupAnual();
+  if (!isModerador()) {
+    setupSucursales();
+    setupBuscador();
+    setupCierre();
+    setupAnual();
+  }
   if (isAdmin()) setupObjetivos();
   if (usaTickets()) setupTickets();
 

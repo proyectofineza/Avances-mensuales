@@ -329,6 +329,7 @@
             <select id="alta-rol">
               <option value="comercial" selected>Comercial</option>
               <option value="admin">Administrador</option>
+              <option value="moderador">Moderador de tickets</option>
             </select>
           </div>
           <div>
@@ -437,10 +438,12 @@
         </div>
         <div class="tk-head-btns">
           <button class="btn btn-sm" type="button" id="tk-recargar">Actualizar</button>
+          <button class="btn btn-sm" type="button" id="tk-marcas-btn" aria-expanded="false" aria-controls="tk-marcas" hidden>Marcas de heladeras</button>
           <button class="btn btn-sm solo-admin" type="button" id="tk-config-btn" aria-expanded="false" aria-controls="tk-config">Configurar áreas</button>
         </div>
       </div>
       <div class="card" id="tk-config" hidden></div>
+      <div class="card" id="tk-marcas" hidden></div>
       <div id="tk-contenido"><div class="card empty">Cargando los tickets…</div></div>
     </section>
 
