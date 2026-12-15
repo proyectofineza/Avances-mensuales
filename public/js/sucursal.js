@@ -2,6 +2,7 @@
 // de su venta, objetivo, puesto e historial. El servidor solo devuelve datos de esta sucursal.
 import { api } from './api.js';
 import { fmtMiles, fmtPct, fmtVar, fmtFecha, fmtFechaHora, nombreMes, estado, MESES } from './calc.js';
+import { cargarTickets, prepararTickets, abiertosDe, novedadesDe } from './sucursal-tickets.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -108,6 +109,33 @@ $('ps-salir').addEventListener('click', async () => {
 });
 
 $('ps-mes').addEventListener('change', () => abrirPortal($('ps-mes').value));
+
+// Secciones: Mis ventas y Pedidos de asistencia (#asistencia en la dirección, para volver directo).
+const seccionActual = () => (location.hash === '#asistencia' ? 'asistencia' : 'ventas');
+function mostrarSeccion(s) {
+  document.querySelectorAll('[data-ps-seccion]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.psSeccion === s);
+    b.setAttribute('aria-pressed', String(b.dataset.psSeccion === s));
+  });
+  $('ps-contenido').hidden = s !== 'ventas';
+  $('ps-tickets').hidden = s !== 'asistencia';
+  $('ps-mes').style.visibility = s === 'ventas' ? '' : 'hidden';
+  if (s === 'asistencia') cargarTickets($('ps-tickets'), { ver: VER ? verSuc : '' }).then(pintarBadge).catch(() => {});
+}
+function pintarBadge() {
+  const n = abiertosDe(), nuevas = novedadesDe();
+  const b = $('ps-tk-n');
+  b.textContent = nuevas ? `${nuevas} nueva${nuevas === 1 ? '' : 's'}` : String(n);
+  b.classList.toggle('alerta', nuevas > 0);
+  b.hidden = !n && !nuevas;
+}
+$('ps-secciones').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ps-seccion]');
+  if (!b) return;
+  history.replaceState(null, '', b.dataset.psSeccion === 'asistencia' ? '#asistencia' : `${location.pathname}${location.search}`);
+  mostrarSeccion(b.dataset.psSeccion);
+});
+prepararTickets($('ps-tickets'));
 $('ps-ver-suc').addEventListener('change', () => {
   verSuc = $('ps-ver-suc').value;
   const u = new URL(location.href);
@@ -148,6 +176,8 @@ async function abrirPortal(mes) {
   $('ps-mes').hidden = !d.meses.length;
   $('ps-actualizado').textContent = d.actualizado ? `Datos actualizados el ${fmtFechaHora(d.actualizado)}` : '';
   $('ps-contenido').innerHTML = d.vista ? vistaHtml(d.vista) : '<div class="card empty">Todavía no hay ventas cargadas.</div>';
+  mostrarSeccion(seccionActual()); // en Mis ventas, los pedidos se cargan aparte para el número de la pestaña
+  if (seccionActual() === 'ventas') cargarTickets($('ps-tickets'), { ver: VER ? verSuc : '' }).then(pintarBadge).catch(() => {});
 }
 
 function vistaHtml(v) {

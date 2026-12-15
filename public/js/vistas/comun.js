@@ -68,7 +68,9 @@ export function contarNumeros(raiz) {
   });
 }
 
-export const VISTAS = ['ventas', 'usuarios', 'dashboard', 'sucursales', 'cierre', 'objetivos', 'anual'];
+export const VISTAS = ['ventas', 'usuarios', 'dashboard', 'sucursales', 'cierre', 'objetivos', 'anual', 'tickets'];
+// Tickets de sucursales: administradores y usuarios con áreas asignadas (responsables o "todas").
+const conTickets = () => isAdmin() || (state.user?.areas || []).length > 0;
 
 // El hash es #vista o #vista/pestaña (por ejemplo #sucursales/matriz), para poder compartir el enlace exacto.
 export const partesHash = () => {
@@ -78,7 +80,7 @@ export const partesHash = () => {
 
 export function currentView() {
   const h = partesHash().vista;
-  const permitidas = isAdmin() ? VISTAS : ['dashboard', 'sucursales', 'cierre', 'anual'];
+  const permitidas = isAdmin() ? VISTAS : ['dashboard', 'sucursales', 'cierre', 'anual', ...(conTickets() ? ['tickets'] : [])];
   if (permitidas.includes(h)) return h;
   // Sin pantalla en la dirección: la última que se usó en este navegador.
   const ultima = leerPref('ultima-vista', '');

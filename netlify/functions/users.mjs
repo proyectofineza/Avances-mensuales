@@ -1,5 +1,6 @@
 import { handler, json, readBody, requireUser, HttpError, hashPin } from '../lib/auth.mjs';
 import { getUsers, saveUsers, publicUser, getActividades, deleteKey } from '../lib/store.mjs';
+import { leerConfig } from '../lib/tickets.mjs';
 
 const ROL_TEXTO = { admin: 'Administrador', comercial: 'Comercial' };
 
@@ -95,6 +96,15 @@ export default handler(async (req, context) => {
       const sup = body.supervisor.trim().replace(/\s+/g, ' ').slice(0, 60);
       if (sup) user.supervisor = sup; else delete user.supervisor;
       mensaje = sup ? `${user.nombre} quedó como supervisor de las sucursales de ${sup}.` : `${user.nombre} ya no está marcado como supervisor.`;
+    } else if (Array.isArray(body.areas)) {
+      // Áreas de tickets que atiende ('*' = ve todas, como el gerente).
+      const config = await leerConfig();
+      const validas = new Set(['*', ...config.areas.map((a) => a.id)]);
+      const areas = [...new Set(body.areas.map(String).filter((a) => validas.has(a)))];
+      const final = areas.includes('*') ? ['*'] : areas;
+      if (final.length) user.areas = final; else delete user.areas;
+      const nombres = final.includes('*') ? 'todas las áreas' : final.map((id) => config.areas.find((a) => a.id === id)?.nombre || id).join(', ');
+      mensaje = final.length ? `${user.nombre} atiende los tickets de ${nombres}.` : `${user.nombre} ya no atiende tickets.`;
     } else {
       throw new HttpError(400, 'Solicitud inválida.');
     }

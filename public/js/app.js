@@ -10,6 +10,7 @@ import { loadObjetivos, objetivos, setupObjetivos } from './vistas/objetivos.js'
 import { elegirSubSucursal, loadSucursales, setupSucursales, suc } from './vistas/sucursales.js';
 import { loadUsuarios, setupUsuarios } from './vistas/usuarios.js';
 import { loadVentas, setupVentas } from './vistas/ventas.js';
+import { cerrarTicket, loadTickets, setupTickets, usaTickets } from './vistas/tickets.js';
 
 // ---------- Inicio ----------
 
@@ -29,6 +30,7 @@ async function init() {
   document.querySelectorAll('.solo-admin').forEach((el) => { el.hidden = !isAdmin(); });
   // En la barra del celular, los comerciales usan el lugar de Cargar y Usuarios para el Comparativo anual.
   document.querySelectorAll('.solo-comercial').forEach((el) => { el.hidden = isAdmin(); });
+  document.querySelectorAll('.solo-tickets').forEach((el) => { el.hidden = !usaTickets(); });
   setupTeclas(); // después de mostrar/ocultar las pantallas de cada rol, para numerar solo las visibles
 
   $('btn-salir').addEventListener('click', async () => {
@@ -64,6 +66,7 @@ async function init() {
   setupCierre();
   setupAnual();
   if (isAdmin()) setupObjetivos();
+  if (usaTickets()) setupTickets();
 
   window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => {
@@ -122,7 +125,7 @@ function setupTeclas() {
   });
 }
 
-const TITULO_VISTA = { ventas: 'Cargar ventas', usuarios: 'Usuarios', dashboard: 'Dashboard', sucursales: 'Sucursales', cierre: 'Cierre de mes', objetivos: 'Objetivo sugerido', anual: 'Comparativo anual' };
+const TITULO_VISTA = { ventas: 'Cargar ventas', usuarios: 'Usuarios', dashboard: 'Dashboard', sucursales: 'Sucursales', cierre: 'Cierre de mes', objetivos: 'Objetivo sugerido', anual: 'Comparativo anual', tickets: 'Tickets' };
 
 let vistaAnterior = null;
 
@@ -157,6 +160,8 @@ function route() {
   if (view === 'cierre') loadCierre(mesComun(cierre.datos?.meses) ?? cierre.datos?.mes);
   if (view === 'objetivos') loadObjetivos($('obj-mes').value);
   if (view === 'anual') loadAnual();
+  if (view === 'tickets') loadTickets();
+  else if (usaTickets()) cerrarTicket();
 }
 
 init();

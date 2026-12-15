@@ -188,6 +188,33 @@ export function tarjetaResumenSemanal(r, { prueba = false, origen } = {}) {
   };
 }
 
+// Ticket nuevo de una sucursal (o reabierto): quién, qué área, urgencia y el link a la bandeja.
+export function tarjetaTicket(t, { area, reabierto = false, origen } = {}) {
+  const enlace = conEnlace(enlacePortal(`tickets/${t.id}`, origen), 'Ver el ticket');
+  const urgente = t.prioridad === 'urgente';
+  return {
+    $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+    type: 'AdaptiveCard',
+    version: '1.4',
+    body: [
+      { type: 'TextBlock', text: `${reabierto ? 'Ticket reabierto' : urgente ? 'Ticket URGENTE' : 'Ticket nuevo'} · ${t.sucursal}`, weight: 'Bolder', size: 'Large', color: urgente ? 'Attention' : 'Default', wrap: true },
+      { type: 'TextBlock', text: t.titulo, wrap: true, spacing: 'Small' },
+      {
+        type: 'FactSet',
+        facts: [
+          { title: 'Área', value: area || t.area },
+          { title: 'Urgencia', value: { urgente: 'Urgente', media: 'Media', baja: 'Baja' }[t.prioridad] || t.prioridad },
+          { title: 'Reporta', value: `${t.reporta}${t.contacto ? ` · ${t.contacto}` : ''}` },
+          { title: 'Número', value: t.numero },
+        ],
+      },
+      ...(t.descripcion ? [{ type: 'TextBlock', text: t.descripcion.slice(0, 400), wrap: true, isSubtle: true }] : []),
+      ...enlace.body,
+    ],
+    actions: enlace.actions,
+  };
+}
+
 // Devuelve { ok, detalle } — detalle explica el fallo para mostrarlo al admin.
 export function enviarTeams(published, opciones) {
   return enviarTarjeta(armarTarjeta(published, opciones));

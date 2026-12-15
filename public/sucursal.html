@@ -70,7 +70,12 @@
         <button class="btn btn-sm" type="button" id="ps-salir">Salir</button>
       </div>
     </header>
+    <nav class="seg-btns ps-secciones" id="ps-secciones" aria-label="Secciones">
+      <button type="button" data-ps-seccion="ventas" class="active">Mis ventas</button>
+      <button type="button" data-ps-seccion="asistencia">Pedidos de asistencia<span class="tab-badge" id="ps-tk-n" hidden></span></button>
+    </nav>
     <div id="ps-contenido"><div class="card empty">Cargando…</div></div>
+    <div id="ps-tickets" hidden></div>
   </main>
 
   <script type="module" src="js/sucursal.js"></script>

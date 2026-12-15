@@ -9,6 +9,13 @@ export let resetCi = null;
 // Usuario al que se le está eligiendo supervisor, y los supervisores del listado de sucursales (para sugerir).
 let supCi = null;
 let supervisoresConocidos = null;
+// Usuario al que se le eligen las áreas de tickets que atiende, y las áreas configuradas.
+let areasCi = null;
+let areasTickets = null;
+async function cargarAreasTickets() {
+  try { areasTickets = (await API.getConfigTickets()).config.areas; } catch { areasTickets = areasTickets || []; }
+}
+const nombresAreas = (ids) => (ids.includes('*') ? 'Todas (ve el tablero completo)' : ids.map((id) => areasTickets?.find((a) => a.id === id)?.nombre || id).join(', '));
 async function cargarSupervisores() {
   if (supervisoresConocidos) return;
   try {
@@ -50,9 +57,10 @@ export function setupUsuarios() {
     const accion = btn.dataset.accion;
     const msgEl = $('users-msg');
 
-    if (accion === 'reset') { resetCi = ci; supCi = null; renderUsers(); $('reset-pin')?.focus(); return; }
-    if (accion === 'supervisor') { supCi = ci; resetCi = null; await cargarSupervisores(); renderUsers(); $('sup-input')?.focus(); return; }
-    if (accion === 'cancelar') { resetCi = null; supCi = null; renderUsers(); return; }
+    if (accion === 'reset') { resetCi = ci; supCi = null; areasCi = null; renderUsers(); $('reset-pin')?.focus(); return; }
+    if (accion === 'supervisor') { supCi = ci; resetCi = null; areasCi = null; await cargarSupervisores(); renderUsers(); $('sup-input')?.focus(); return; }
+    if (accion === 'areas') { areasCi = ci; resetCi = null; supCi = null; await cargarAreasTickets(); renderUsers(); return; }
+    if (accion === 'cancelar') { resetCi = null; supCi = null; areasCi = null; renderUsers(); return; }
     if (accion === 'eliminar' && !confirm(`¿Eliminar a ${btn.dataset.nombre}? Esta acción no se puede deshacer: para volver a darle acceso habría que crearlo de nuevo.`)) return;
 
     btn.disabled = true;
@@ -66,6 +74,10 @@ export function setupUsuarios() {
       } else if (accion === 'guardar-sup' || accion === 'quitar-sup') {
         res = await API.updateUser(ci, { supervisor: accion === 'quitar-sup' ? '' : $('sup-input').value });
         supCi = null;
+      } else if (accion === 'guardar-areas') {
+        const areas = [...document.querySelectorAll('#areas-tk input:checked')].map((x) => x.value);
+        res = await API.updateUser(ci, { areas });
+        areasCi = null;
       } else if (accion === 'eliminar') {
         res = await API.eliminarUsuario(ci);
       } else {
@@ -110,6 +122,7 @@ export function setupUsuarios() {
 
 export async function loadUsuarios() {
   try {
+    if (!areasTickets) await cargarAreasTickets();
     state.users = await API.getUsers();
     renderUsers();
   } catch (err) {
@@ -195,6 +208,18 @@ export function renderUsers() {
           ${u.supervisor ? `<button class="btn btn-sm" data-accion="quitar-sup" data-ci="${esc(u.ci)}">Quitar</button>` : ''}
           <button class="btn btn-sm" data-accion="cancelar" data-ci="${esc(u.ci)}">Cancelar</button>
         </div>`;
+    } else if (areasCi === u.ci) {
+      // Áreas de tickets que atiende: ve y gestiona solo esas; "Todas" ve el tablero completo (gerente).
+      const tiene = new Set(u.areas || []);
+      acciones = `
+        <div class="areas-tk" id="areas-tk">
+          <label><input type="checkbox" value="*"${tiene.has('*') ? ' checked' : ''}> <b>Todas</b> <span class="muted small">(gerente: ve todo)</span></label>
+          ${(areasTickets || []).map((a) => `<label><input type="checkbox" value="${esc(a.id)}"${tiene.has(a.id) ? ' checked' : ''}> ${esc(a.nombre)}</label>`).join('')}
+          <span class="areas-tk-btns">
+            <button class="btn btn-primary btn-sm" data-accion="guardar-areas" data-ci="${esc(u.ci)}">Guardar</button>
+            <button class="btn btn-sm" data-accion="cancelar" data-ci="${esc(u.ci)}">Cancelar</button>
+          </span>
+        </div>`;
     } else {
       const toggle = u.ci === state.user.ci
         ? '<span class="muted small">Sesión actual</span>'
@@ -204,6 +229,7 @@ export function renderUsers() {
         <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center">
           <button class="btn btn-sm" data-accion="reset" data-ci="${esc(u.ci)}">Restablecer PIN</button>
           <button class="btn btn-sm" data-accion="supervisor" data-ci="${esc(u.ci)}" title="Marcarlo como supervisor de sucursales: al entrar ve primero las suyas">Supervisor</button>
+          <button class="btn btn-sm" data-accion="areas" data-ci="${esc(u.ci)}" title="Áreas de tickets de sucursales que atiende">Tickets</button>
           ${toggle}
         </div>`;
     }
@@ -211,7 +237,7 @@ export function renderUsers() {
       <tr>
         <td style="white-space:nowrap" data-label="Cédula">${fmtCI(u.ci)}</td>
         <td class="t-titulo">${esc(u.nombre)}</td>
-        <td data-label="Rol">${ROL_TEXTO[u.rol] || esc(u.rol)}${u.supervisor ? `<div class="muted small">Supervisor: ${esc(u.supervisor)}</div>` : ''}</td>
+        <td data-label="Rol">${ROL_TEXTO[u.rol] || esc(u.rol)}${u.supervisor ? `<div class="muted small">Supervisor: ${esc(u.supervisor)}</div>` : ''}${(u.areas || []).length ? `<div class="muted small">Tickets: ${esc(nombresAreas(u.areas))}</div>` : ''}</td>
         <td class="t-chip"><span class="chip ${u.activo ? 'ok' : 'off'}">${u.activo ? 'Activo' : 'Inactivo'}</span></td>
         <td style="white-space:nowrap" data-label="Última conexión">${conexionHtml(u)}</td>
         <td class="r t-acciones">${acciones}</td>

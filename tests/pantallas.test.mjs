@@ -198,6 +198,130 @@ try {
     assert.equal(await admin.eval('location.hash'), '#anual');
   });
 
+  // ---------- Tickets de sucursales: la sucursal levanta un pedido, el responsable lo resuelve ----------
+  await prueba(admin, 'admin · Tickets sin tickets todavía', async () => {
+    await irA(admin, '#tickets');
+    assert.ok(await visible(admin, '#view-tickets'), 'no se mostró la pantalla de Tickets');
+    assert.match(await textoDe(admin, '#tk-contenido'), /Todavía no hay tickets/);
+  });
+  await prueba(admin, 'admin · configurar áreas de tickets', async () => {
+    await admin.eval(`document.getElementById('tk-config-btn').click()`);
+    assert.equal(await admin.eval(`document.querySelectorAll('.tk-areas-tabla tbody tr').length`), 5);
+    await admin.eval(`document.querySelector('[data-cfg-agregar]').click()`);
+    await admin.eval(`(() => { const i = document.querySelector('.tk-areas-tabla tbody tr:last-child [data-cfg="nombre"]'); i.value = 'Compras'; })()`);
+    await admin.eval(`document.querySelector('[data-cfg-guardar]').click()`);
+    await admin.quieta();
+    assert.match(await textoDe(admin, '#tk-config-msg'), /Guardado/);
+    await admin.eval(`document.getElementById('tk-config-btn').click()`);
+  });
+  await prueba(admin, 'admin · marcar a un usuario como responsable de Sistemas', async () => {
+    await irA(admin, '#usuarios');
+    await admin.eval(`document.querySelector('[data-accion="areas"][data-ci="${USUARIOS.comercial.ci}"]').click()`);
+    await admin.quieta();
+    assert.ok(await admin.eval(`document.querySelectorAll('#areas-tk input').length`) >= 7, 'faltan las áreas (Todas + 6)');
+    await admin.eval(`document.querySelector('#areas-tk input[value="sistemas"]').click(); document.querySelector('[data-accion="guardar-areas"]').click()`);
+    await admin.quieta();
+    assert.match(await textoDe(admin, '#users-body'), /Tickets: Sistemas/);
+  });
+
+  const SUC = servidor.datos.sucursales[0];
+  const suc = await chrome.nuevaPestana();
+  await suc.tamano(375, 812, true);
+  await ingresar(suc, 'admin'); // para crear el PIN de la sucursal y el código del equipo
+  const codigo = await suc.eval(`(async () => {
+    const h = { 'content-type': 'application/json' };
+    await fetch('/api/suc-admin', { method: 'POST', headers: h, body: JSON.stringify({ tipo: 'pin', sucursal: ${JSON.stringify(SUC)}, pin: '4321' }) });
+    return (await fetch('/api/suc-admin', { method: 'POST', headers: h, body: JSON.stringify({ tipo: 'codigo', sucursal: ${JSON.stringify(SUC)} }) }).then((r) => r.json())).codigo;
+  })()`);
+  const sinGps = `navigator.geolocation.getCurrentPosition = (ok, mal) => mal({ code: 1 })`;
+  await prueba(suc, 'sucursal · autorizar el equipo e ingresar', async () => {
+    await suc.ir(`${servidor.url}/sucursal.html`);
+    await suc.eval(sinGps);
+    await suc.eval(`document.getElementById('ps-codigo').value = '${codigo}'; document.getElementById('ps-equipo-nombre').value = 'Celular de prueba'; document.getElementById('ps-aut-btn').click()`);
+    await suc.quieta();
+    await suc.eval(`document.getElementById('ps-pin').value = '4321'; document.getElementById('ps-login-btn').click()`);
+    await suc.quieta();
+    assert.equal(await textoDe(suc, '#ps-nombre'), SUC);
+    assert.ok(await visible(suc, '#ps-secciones'), 'faltan las pestañas Mis ventas / Pedidos de asistencia');
+  });
+  await prueba(suc, 'sucursal · levantar un pedido con foto', async () => {
+    await suc.eval(`document.querySelector('[data-ps-seccion="asistencia"]').click()`);
+    await suc.quieta();
+    assert.match(await textoDe(suc, '#ps-tickets'), /No tenés pedidos abiertos/);
+    await suc.eval(`document.querySelector('[data-tk-nuevo]').click()`);
+    // Sin área: avisa.
+    await suc.eval(`document.getElementById('tk-enviar').click()`);
+    assert.match(await textoDe(suc, '#tk-nuevo-error'), /Elegí el área/);
+    await suc.eval(`(async () => {
+      const f = document.getElementById('tk-nuevo-form');
+      f.querySelector('input[name="area"][value="sistemas"]').click();
+      f.querySelector('input[name="prioridad"][value="urgente"]').click();
+      f.titulo.value = 'PC de caja no prende';
+      f.descripcion.value = 'Desde la mañana no arranca';
+      f.reporta.value = 'Ana Encargada';
+      const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'foto.png', { type: 'image/png' }));
+      const input = f.querySelector('[data-tk-foto]'); input.files = dt.files; input.dispatchEvent(new Event('change'));
+      await new Promise((r) => setTimeout(r, 300));
+    })()`);
+    assert.equal(await suc.eval(`document.querySelectorAll('#tk-nuevo-form .tk-mini').length`), 1, 'no se mostró la foto');
+    await suc.eval(`document.getElementById('tk-enviar').click()`);
+    await suc.quieta();
+    assert.match(await textoDe(suc, '.tk-aviso'), /Listo: se envió el pedido T-\d{6}-/);
+    assert.match(await textoDe(suc, '.tk-lista'), /PC de caja no prende/);
+    assert.equal(await suc.eval(`document.querySelectorAll('.tk-fotos img').length`), 1, 'falta la foto en el historial');
+    assert.equal(await suc.eval(`document.querySelector('.tk-fotos img').naturalWidth > 0`), true, 'la foto no carga');
+    assert.ok(await anchoSobra(suc) <= 1, 'la página se sale de ancho');
+  });
+
+  let idTicket = '';
+  await prueba(admin, 'admin · ve el ticket en el tablero y lo toma', async () => {
+    await irA(admin, '#tickets');
+    await admin.eval('document.getElementById("tk-recargar").click()');
+    await admin.quieta();
+    assert.match(await textoDe(admin, '.tk-tablero'), new RegExp(SUC));
+    assert.match(await textoDe(admin, '#tk-lista'), /PC de caja no prende/);
+    assert.equal(await textoDe(admin, '#tk-badge'), '1', 'el menú no avisa del ticket sin tomar');
+    idTicket = await admin.eval(`document.querySelector('[data-tk-abrir]').dataset.tkAbrir`);
+    await admin.eval(`document.querySelector('[data-tk-abrir]').click()`);
+    assert.ok(await visible(admin, '#tk-panel'), 'no se abrió el panel del ticket');
+    assert.equal(await admin.eval('location.hash'), `#tickets/${idTicket}`);
+    await admin.eval(`document.querySelector('[data-tk-tomar]').click()`);
+    await admin.quieta();
+    assert.match(await textoDe(admin, '#tk-panel-body'), /En curso/);
+    assert.match(await textoDe(admin, '#tk-panel-body'), /Admin Prueba/);
+  });
+  await prueba(admin, 'admin · resolver pide contar qué se hizo', async () => {
+    await admin.eval(`(() => { const f = document.getElementById('tk-gestion'); f.estado.value = 'resuelto'; f.estado.dispatchEvent(new Event('change')); document.getElementById('tk-guardar').click(); })()`);
+    await admin.quieta();
+    assert.match(await textoDe(admin, '#tk-gestion-msg'), /qué se hizo/);
+    admin.errores.length = 0; // el 400 esperado
+    await admin.eval(`(() => { const f = document.getElementById('tk-gestion'); f.estado.value = 'resuelto'; f.texto.value = 'Se cambió la fuente de la PC'; document.getElementById('tk-guardar').click(); })()`);
+    await admin.quieta();
+    assert.match(await textoDe(admin, '#tk-panel-body .tk-historial'), /Se cambió la fuente/);
+    await admin.tecla('Escape');
+    assert.equal(await visible(admin, '#tk-panel'), false);
+  });
+  await prueba(admin, 'admin · enlace directo a un ticket', async () => {
+    await admin.ir(`${servidor.url}/app.html#tickets/${idTicket}`);
+    assert.ok(await visible(admin, '#tk-panel'), 'el enlace no abrió el ticket');
+    await admin.tecla('Escape');
+  });
+  await prueba(suc, 'sucursal · ve la respuesta y reabre', async () => {
+    await suc.eval('location.reload()'); // vuelve a entrar: ve lo que respondieron
+    await suc.quieta();
+    assert.match(await textoDe(suc, '#ps-tk-n'), /1 nueva/);
+    assert.match(await textoDe(suc, '.tk-lista'), /Respuesta nueva/);
+    await suc.eval(`document.querySelector('[data-tk-abrir]').click()`);
+    assert.match(await textoDe(suc, '.tk-historial'), /Se cambió la fuente/);
+    await suc.eval(`(() => { const f = document.querySelector('[data-tk-comentar]'); f.texto.value = 'Volvió a apagarse'; f.querySelector('[data-reabrir]').click(); })()`);
+    await suc.quieta();
+    assert.match(await textoDe(suc, '.tk-aviso'), /Se reabrió/);
+    assert.match(await textoDe(suc, '.tk-item'), /Abierto/);
+  });
+  await suc.cerrar();
+
   // ---------- Administrador en el celular ----------
   await admin.tamano(375, 812, true);
   await admin.ir(`${servidor.url}/app.html#dashboard`);
@@ -205,7 +329,7 @@ try {
     assert.deepEqual(await barraInferior(admin), ['Inicio', 'Sucursales', 'Cargar', 'Cierre', 'Más']);
     assert.equal(await textoDe(admin, '#tab-badge-inf'), '1', 'falta el aviso de la solicitud pendiente sobre "Más"');
   });
-  for (const hash of ['#dashboard', '#sucursales/ranking', '#sucursales/matriz', '#sucursales/calor', '#sucursales/lupa', '#cierre', '#anual', '#ventas', '#objetivos', '#usuarios']) {
+  for (const hash of ['#dashboard', '#sucursales/ranking', '#sucursales/matriz', '#sucursales/calor', '#sucursales/lupa', '#cierre', '#anual', '#ventas', '#objetivos', '#usuarios', '#tickets']) {
     await prueba(admin, `admin celular · ${hash} entra a lo ancho`, async () => {
       await irA(admin, hash);
       assert.ok(await anchoSobra(admin) <= 1, `la página se sale ${await anchoSobra(admin)} px de ancho`);
@@ -246,6 +370,14 @@ try {
     await irA(com, '#anual');
     assert.match(await textoDe(com, '.an-meta'), /Objetivo anual/);
     assert.equal(await com.eval(`!!document.getElementById('meta-crec')`), false);
+  });
+  await prueba(com, 'comercial responsable de Sistemas · ve sus tickets', async () => {
+    assert.ok(await com.eval(`!document.querySelector('.tab[data-view="tickets"]').hidden`), 'no ve la pestaña Tickets');
+    await irA(com, '#tickets');
+    assert.match(await textoDe(com, '#tk-sub'), /para Sistemas/);
+    assert.match(await textoDe(com, '#tk-lista'), /PC de caja no prende/);
+    assert.equal(await visible(com, '#tk-config-btn'), false, 'no debería poder configurar las áreas');
+    assert.ok(await anchoSobra(com) <= 1, 'la página se sale de ancho');
   });
   for (const hash of ['#sucursales/resumen', '#sucursales/ranking', '#cierre', '#anual']) {
     await prueba(com, `comercial · ${hash}`, async () => {

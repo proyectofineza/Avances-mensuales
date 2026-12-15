@@ -5,7 +5,7 @@ export default handler(async (req) => {
   const user = await requireUser(req);
   await registrarActividad(user.ci);
   // supervisor: si el usuario es supervisor de sucursales, el portal le muestra primero las suyas.
-  return json({ ci: user.ci, nombre: user.nombre, rol: user.rol, supervisor: user.supervisor || '' });
+  return json({ ci: user.ci, nombre: user.nombre, rol: user.rol, supervisor: user.supervisor || '', areas: user.areas || [] });
 });
 
 export const config = { path: '/api/me' };
