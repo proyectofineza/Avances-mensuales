@@ -91,7 +91,9 @@ const masDias = (fecha, n) => new Date(Date.parse(`${fecha}T12:00:00Z`) + n * 86
   assert.equal(T.puedeVer({ rol: 'admin' }, { area: 'plomeria' }), true);
   assert.equal(T.puedeVer({ rol: 'comercial', areas: ['*'] }, { area: 'plomeria' }), false);
   assert.equal(T.usaTickets({ rol: 'comercial' }), false);
-  assert.equal(T.editaMarcas(mod(['heladeras'])), true);
+  assert.equal(T.editaMarcas(mod(['heladeras'])), false); // solo el administrador
+  assert.equal(T.editaMarcas(mod(['*'])), false);
+  assert.equal(T.editaMarcas({ rol: 'admin' }), true);
   assert.equal(T.editaMarcas(mod(['plomeria'])), false);
 }
 
@@ -232,9 +234,12 @@ assert.equal((await llamar(api, 'GET', fotoQ, { cookie: cookieUser('300') })).st
 assert.equal((await llamar(api, 'GET', fotoQ, { cookie: cookieUser('200') })).status, 404); // ya no es de su área
 assert.equal((await llamar(api, 'GET', fotoQ, { cookie: cookieUser('500') })).status, 403);
 
-// Marcas de heladeras: las carga el admin o quien modera Heladeras.
+// Marcas de heladeras: las carga solo el administrador (ni quien modera Heladeras ni el que ve todas).
 assert.equal((await int('300', 'PUT', 'marcas', { marcas: ['Fricon'] })).status, 403);
-r = await int('600', 'PUT', 'marcas', { marcas: ['Imbera', 'Fricon', 'fricon'] });
+assert.equal((await int('600', 'PUT', 'marcas', { marcas: ['Fricon'] })).status, 403);
+assert.equal((await int('400', 'PUT', 'marcas', { marcas: ['Fricon'] })).status, 403);
+assert.equal((await int('600', 'GET', 'lista')).data.yo.editaMarcas, false);
+r = await int('100', 'PUT', 'marcas', { marcas: ['Imbera', 'Fricon', 'fricon'] });
 assert.deepEqual(r.data.config.marcas, ['Fricon', 'Imbera']);
 assert.equal((await suc('POST', 'nuevo', { area: 'heladeras', titulo: 'Exhibidora no enfría', prioridad: 'urgente', reporta: 'Ana' })).status, 400);
 r = await suc('POST', 'nuevo', { area: 'heladeras', titulo: 'Exhibidora no enfría', prioridad: 'urgente', reporta: 'Ana', marca: 'Imbera' });

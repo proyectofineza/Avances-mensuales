@@ -201,6 +201,7 @@ try {
   // ---------- Tickets de sucursales: la sucursal levanta un pedido, el responsable lo resuelve ----------
   await prueba(admin, 'admin · Tickets sin tickets todavía', async () => {
     await irA(admin, '#tickets');
+    assert.ok(await visible(admin, '#tk-marcas-btn'), 'el administrador carga las marcas de heladeras');
     assert.ok(await visible(admin, '#view-tickets'), 'no se mostró la pantalla de Tickets');
     assert.match(await textoDe(admin, '#tk-contenido'), /Todavía no hay tickets/);
   });
@@ -416,6 +417,7 @@ try {
     assert.match(await textoDe(mod, '#tk-sub'), /para Informática/);
     assert.match(await textoDe(mod, '#tk-lista'), /PC de caja no prende/);
     assert.equal(await visible(mod, '#tk-config-btn'), false, 'no debería poder configurar las áreas');
+    assert.equal(await visible(mod, '#tk-marcas-btn'), false, 'las marcas de heladeras son solo del administrador');
   });
   await prueba(mod, 'moderador · no entra a las ventas', async () => {
     await irA(mod, '#dashboard');

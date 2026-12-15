@@ -383,7 +383,7 @@ async function onConfigClick(e) {
   }
 }
 
-// ---------- Marcas de heladeras (admin o quien modera Heladeras) ----------
+// ---------- Marcas de heladeras (solo el administrador) ----------
 
 function pintarMarcas() {
   const m = tkv.datos?.config?.marcas || [];

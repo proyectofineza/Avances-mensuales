@@ -180,8 +180,8 @@ export function veTodo(user) {
 export function puedeVer(user, t) {
   return veTodo(user) || areasDe(user).includes(t.area);
 }
-// Las marcas de heladeras las cargan el admin y quien modera Heladeras.
-export const editaMarcas = (user) => veTodo(user) || areasDe(user).includes(AREA_MARCA);
+// Las marcas de heladeras las carga solo el administrador.
+export const editaMarcas = (user) => user?.rol === 'admin';
 
 // Tablero del gerente a partir de la lista de tickets (todos los estados).
 //   { abiertos, vencidos, urgentes, sinTomar, resueltos30, promedioResolucion,

@@ -8,7 +8,7 @@
 //   GET  /api/tickets/lista                    → { config, tickets, resumen, yo, responsables }
 //   POST /api/tickets/gestionar { sucursal, id, estado?, area?, asignar?, texto?, fotos? }
 //   PUT  /api/tickets/config   { areas, plazos }   (admin)
-//   PUT  /api/tickets/marcas   { marcas }          (admin o quien modera Heladeras)
+//   PUT  /api/tickets/marcas   { marcas }          (solo admin)
 // Usuarios internos: el admin ve todo; el moderador de tickets, solo sus áreas ('*' = todas).
 // Las dos:
 //   GET  /api/tickets/foto?suc=&id=&f=         → la imagen
@@ -233,7 +233,7 @@ export default handler(async (req, context) => {
 
   if (req.method === 'PUT' && accion === 'marcas') {
     const user = await requireUser(req, ROLES_TICKETS);
-    if (!editaMarcas(user)) throw new HttpError(403, 'Las marcas las carga el administrador o quien modera Heladeras.');
+    if (!editaMarcas(user)) throw new HttpError(403, 'Las marcas de heladeras las carga solo el administrador.');
     const body = await readBody(req);
     if (!Array.isArray(body.marcas)) throw new HttpError(400, 'Mandá la lista de marcas.');
     const config = await guardarConfig({ marcas: body.marcas });
