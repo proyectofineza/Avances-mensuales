@@ -41,6 +41,63 @@ export function revisarUbicacion(ref, radio, pos) {
 
 export const fmtDistancia = (m) => (m >= 1000 ? `${(m / 1000).toLocaleString('es-PY', { maximumFractionDigits: 1 })} km` : `${Math.round(m)} m`);
 
+// ---- Estado de la instalación del portal en cada sucursal (resumen del admin) ----
+
+export const DIAS_RECHAZOS = 7;   // ventana para contar ingresos rechazados
+export const RECHAZOS_ALERTA = 3; // desde cuántos rechazos en la ventana se avisa
+
+// Estado de una sucursal: 'lista' | 'pendiente' | 'problema'.
+//   acceso: lo que devuelve accesoPublico (o null si la sucursal no tiene acceso todavía).
+//   faltan:    pasos que faltan para que quede lista (PIN, equipo, ubicación).
+//   problemas: algo anda mal y hay que revisarlo.
+//   avisos:    no impide entrar, pero conviene saberlo.
+export function estadoInstalacion(acceso, ahora = Date.now()) {
+  if (!acceso) return { estado: 'pendiente', faltan: ['PIN', 'equipo', 'ubicación'], problemas: [], avisos: [], sinEmpezar: true };
+  const equipos = acceso.equipos || [];
+  const faltan = [];
+  if (!acceso.conPin) faltan.push('PIN');
+  if (!equipos.length) faltan.push('equipo');
+  if (!acceso.ubicacion) faltan.push('ubicación');
+  const problemas = [];
+  if (acceso.activo === false) problemas.push('Acceso desactivado: la sucursal no puede entrar.');
+  if (acceso.bloqueadoHasta && Date.parse(acceso.bloqueadoHasta) > ahora) problemas.push('Bloqueada por PIN equivocado varias veces (se desbloquea sola en unos minutos).');
+  for (const e of equipos) {
+    if (e.exigeGps && acceso.ubicacion && e.distanciaAlta !== null && e.distanciaAlta !== undefined && e.distanciaAlta > (acceso.radio || RADIO_DEFECTO)) {
+      problemas.push(`"${e.nombre}" se autorizó a ${fmtDistancia(e.distanciaAlta)} de la ubicación cargada: revisá la ubicación o el radio.`);
+    }
+  }
+  const desde = ahora - DIAS_RECHAZOS * 864e5;
+  const ingresos = (acceso.ingresos || []).filter((i) => Date.parse(i.fecha) >= desde);
+  const rechazos = ingresos.filter((i) => !i.ok);
+  const ult = (acceso.ingresos || [])[0];
+  if (ult && !ult.ok && Date.parse(ult.fecha) >= desde) problemas.push(`Último ingreso rechazado (${ult.equipo || 'equipo'}): ${ult.motivo || 'sin motivo'}`);
+  else if (rechazos.length >= RECHAZOS_ALERTA) problemas.push(`${rechazos.length} ingresos rechazados en los últimos ${DIAS_RECHAZOS} días.`);
+  const avisos = [];
+  if (equipos.length && acceso.ubicacion && !equipos.some((e) => e.exigeGps)) avisos.push('Ningún equipo valida la ubicación: entran solo con PIN y equipo autorizado.');
+  if (acceso.ubicacion?.fuente === 'equipo') avisos.push('Ubicación tomada al autorizar el equipo: conviene revisarla en el mapa.');
+  if (equipos.length && !equipos.some((e) => e.ultimoIngreso)) avisos.push('Todavía nadie ingresó con el equipo autorizado.');
+  const estado = problemas.length ? 'problema' : faltan.length ? 'pendiente' : 'lista';
+  return { estado, faltan, problemas, avisos, sinEmpezar: false };
+}
+
+// Resumen de todas: las sucursales con acceso más las que deberían tenerlo (conocidas), sin repetir.
+// Devuelve { total, lista, pendiente, problema, sinEmpezar, conAvisos, filas: [{ sucursal, ...estado }] }.
+export function resumenInstalacion(accesos = [], conocidas = [], ahora = Date.now()) {
+  const porSuc = new Map(accesos.map((a) => [a.sucursal, a]));
+  const nombres = [...new Set([...conocidas, ...porSuc.keys()])].sort((a, b) => a.localeCompare(b, 'es'));
+  const filas = nombres.map((sucursal) => ({ sucursal, ...estadoInstalacion(porSuc.get(sucursal) || null, ahora) }));
+  const cuenta = (f) => filas.filter(f).length;
+  return {
+    total: filas.length,
+    lista: cuenta((f) => f.estado === 'lista'),
+    pendiente: cuenta((f) => f.estado === 'pendiente'),
+    problema: cuenta((f) => f.estado === 'problema'),
+    sinEmpezar: cuenta((f) => f.sinEmpezar),
+    conAvisos: cuenta((f) => f.avisos.length),
+    filas,
+  };
+}
+
 // ---- Historial mensual por sucursal (planilla) ----
 
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];

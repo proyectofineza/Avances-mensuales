@@ -1692,3 +1692,24 @@ kbd {
 .areas-tk input[type="radio"], .areas-tk input[type="checkbox"] { width: 16px; height: 16px; padding: 0; flex: none; margin: 0; accent-color: var(--primary); }
 .rol-ops label { display: flex; gap: 8px; align-items: baseline; }
 .areas-tk-btns { width: 100%; justify-content: flex-end; }
+
+/* Resumen de instalación del portal de sucursales (admin) */
+.sa-estado { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.sa-resumen:empty { display: none; }
+.sa-resumen { margin-top: 14px; }
+.sa-resumen-titulo { margin: 0 0 10px; font-size: 15px; }
+.kpis.sa-kpis { grid-template-columns: repeat(3, 1fr); margin-bottom: 10px; }
+.sa-kpi-ok .kpi-value { color: var(--logro-fg); }
+.sa-kpi-warn .kpi-value { color: var(--warn-fg); }
+.sa-kpi-risk .kpi-value { color: var(--risk-fg); }
+.sa-grupo { border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; margin: 0 0 10px; }
+.sa-grupo ul { margin: 6px 0 0; padding-left: 18px; }
+.sa-grupo li { margin: 3px 0; }
+.sa-grupo > summary { cursor: pointer; }
+.sa-grupo-risk { border-color: var(--risk-fg); background: var(--risk-bg); }
+.sa-grupo-warn { border-color: var(--warn-fg); }
+.sa-nombres { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; }
+.sa-resumen .btn-link { font-weight: 600; }
+@keyframes sa-resaltar { from { background: var(--warn-bg); } to { background: transparent; } }
+tr.sa-resaltada > td { animation: sa-resaltar 2.2s ease-out; }
+@media (max-width: 600px) { .kpis.sa-kpis { grid-template-columns: 1fr 1fr 1fr; } .sa-estado { margin-left: 0; } }

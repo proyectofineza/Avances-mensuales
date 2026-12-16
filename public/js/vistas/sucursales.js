@@ -7,7 +7,7 @@ import { resumenSupervisores, mejorasSucursales, matrizSucursales, coberturaMatr
 import { cierre } from './cierre.js';
 import { $, COLOR, DIA_CORTO, bar, compartirTexto, contarNumeros, currentView, descargarCsv, esFinde, esc, fechaDeMes, fmtM1, guardarPref, handleError, icono, imprimir, isAdmin, leerArchivo, leerPref, pluralDia, showMsg, showNotice, state, sumarDias, varHtml, wdDe } from './comun.js';
 import { objetivos } from './objetivos.js';
-import { borrarMesSucursales, cargarObjetivosConfig, guardarPlanilla, pintarEstadoConfig, pintarHorario, revisarPlanilla, setupConfigSucursales, setupPortalSucursales } from './suc-admin.js';
+import { borrarMesSucursales, cargarObjetivosConfig, guardarPlanilla, pintarEstadoConfig, pintarHorario, revisarPlanilla, setupConfigSucursales, setupPortalSucursales, pintarResumenInstalacion, resumenAlMostrar } from './suc-admin.js';
 import { borrarInformeMes, calorHtml, cargarInforme, compararHtml, copiarParaIA, etiquetaDia, informeHtml, mostrarCeldaCalor, publicarInforme, rangoSemana, renderComparacion } from './suc-analisis.js';
 
 export const suc = {
@@ -303,6 +303,7 @@ export async function loadSucursales(mes) {
       else if (!suc.cfgObj) cargarObjetivosConfig();
       pintarEstadoConfig();
       pintarHorario();
+      pintarResumenInstalacion();
     }
     suc.cache = {}; // puede haber cambiado una carga: se vuelven a pedir los otros meses
     suc.mensual = null; // totales por mes (matriz): se piden de nuevo al abrirla
@@ -336,6 +337,7 @@ export function mostrarAdminSucursales(si, recordar = true) {
   $('suc-admin-btn').setAttribute('aria-expanded', String(si));
   $('suc-admin-btn').classList.toggle('active', si);
   if (recordar) guardarPref('suc-admin', si ? 'si' : 'no');
+  if (si && isAdmin()) resumenAlMostrar();
 }
 
 // La pestaña abierta queda a la vista en la barra (en el celular no entran las 9 a lo ancho).

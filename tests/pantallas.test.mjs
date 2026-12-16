@@ -301,6 +301,27 @@ try {
     assert.ok(await anchoSobra(suc) <= 1, 'la página se sale de ancho');
   });
 
+  await prueba(admin, 'admin · resumen de instalación del portal de sucursales', async () => {
+    await irA(admin, '#sucursales');
+    await admin.eval(`document.getElementById('suc-admin-btn').click()`);
+    await admin.quieta();
+    try {
+    // El estado se ve en el título de la tarjeta, sin abrirla.
+    assert.match(await textoDe(admin, '#sa-estado'), /\d+ listas?\s*\d+ pendientes?/);
+    await admin.eval(`document.getElementById('sa-card').open = true`);
+    await admin.quieta();
+    const txt = await textoDe(admin, '#sa-resumen');
+    assert.match(txt, /Instalación en las sucursales/);
+    assert.match(txt, /Listas[\s\S]*Pendientes[\s\S]*Con problemas/);
+    assert.match(txt, /Sin empezar \(\d+\)/, 'faltan las sucursales sin acceso');
+    // Tocar una sin empezar la deja elegida para asignarle el PIN.
+    const nombre = await admin.eval(`(() => { const b = [...document.querySelectorAll('#sa-resumen [data-sa-ir]')].at(-1); b.click(); return b.dataset.saIr; })()`);
+    assert.equal(await admin.eval(`document.getElementById('sa-suc').value`), nombre);
+    } finally {
+      await admin.eval(`document.getElementById('sa-card').open = false; if (!document.getElementById('suc-admin').hidden) document.getElementById('suc-admin-btn').click()`);
+    }
+  });
+
   let idTicket = '';
   await prueba(admin, 'admin · ve el ticket en el tablero y lo toma', async () => {
     await irA(admin, '#tickets');
@@ -378,6 +399,7 @@ try {
   await com.tamano(375, 812, true);
   await ingresar(com, 'comercial');
   await com.ir(`${servidor.url}/app.html#dashboard`);
+  await com.quieta(); // que el portal termine de aplicar el rol antes de mirar la barra
   await prueba(com, 'comercial celular · barra inferior', async () => {
     assert.deepEqual(await barraInferior(com), ['Inicio', 'Sucursales', 'Cierre', 'Anual', 'Más']);
   });

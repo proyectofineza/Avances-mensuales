@@ -1,7 +1,7 @@
 // Sucursales (admin): carga de la planilla diaria, listado y objetivos, horario comercial y portal de sucursales.
 import * as API from '../api.js';
 import { fmtMillones, fmtMiles, fmtPct, fmtFecha, fmtFechaHora, nombreMes, hoyAsuncion } from '../calc.js';
-import { leerHistorialSucursales, fmtDistancia as fmtMetros } from '../portal-sucursal.js';
+import { leerHistorialSucursales, fmtDistancia as fmtMetros, resumenInstalacion } from '../portal-sucursal.js';
 import { leerPlanilla, NO_MINORISTA, leerMaestro, leerObjetivos, controlMaestro, zonaSugerida, normalizarSucursal, repartirObjetivo, parseMonto } from '../sucursales.js';
 import { leerPlanillaHoras, tieneHora, minutos, NOMBRES_DIA } from '../dia-comercial.js';
 import { cierre } from './cierre.js';
@@ -11,11 +11,16 @@ import { loadSucursales, suc } from './sucursales.js';
 // ---- Portal de sucursales (admin): PIN, equipos autorizados, ubicación e historial ----
 
 export let accesosSuc = [];
+let accesosCargados = false;
 
 export function setupPortalSucursales() {
   $('sa-link').textContent = `${location.origin}/sucursal.html`;
   $('sa-pin').addEventListener('input', () => { $('sa-pin').value = $('sa-pin').value.replace(/\D/g, ''); });
   $('sa-card').addEventListener('toggle', () => { if ($('sa-card').open) cargarAccesos(); });
+  $('sa-resumen').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sa-ir]');
+    if (b) irASucursal(b.dataset.saIr);
+  });
   $('sa-pin-btn').addEventListener('click', async () => {
     const sucursal = $('sa-suc').value.trim().toUpperCase();
     const pin = $('sa-pin').value;
@@ -57,7 +62,9 @@ export async function cargarAccesos() {
   try {
     const d = await API.getAccesosSucursal();
     accesosSuc = d.accesos;
+    accesosCargados = true;
     pintarAccesos();
+    pintarResumenInstalacion();
     $('sa-hist-estado').textContent = d.historia.meses.length
       ? `Cargado: ${d.historia.sucursales} sucursales, de ${nombreMes(fechaDeMes(d.historia.meses[0]))} a ${nombreMes(fechaDeMes(d.historia.meses.at(-1)))}.`
       : 'Todavía no hay historial cargado.';
@@ -91,7 +98,7 @@ export function pintarAccesos() {
     const intento = ult
       ? `<span class="chip ${ult.ok ? 'ok' : 'risk'}">${ult.ok ? 'Ingresó' : 'Rechazado'}</span> <span class="muted small">${fmtFechaHora(ult.fecha)}${ult.distancia !== null && ult.distancia !== undefined ? ` · a ${ult.distancia} m` : ''}${ult.ok ? '' : `<br>${esc(ult.motivo)}`}</span>`
       : '<span class="muted small">—</span>';
-    return `<tr>
+    return `<tr data-sa-fila="${esc(a.sucursal)}">
       <td><b>${esc(a.sucursal)}</b>${a.activo ? '' : ' <span class="chip risk">Desactivada</span>'}${a.conPin ? '' : ' <span class="chip warn">Sin PIN</span>'}</td>
       <td>${ubic}</td><td>${equipos}</td><td>${intento}</td>
       <td class="r"><div class="actions" style="justify-content:flex-end;margin:0">
@@ -102,6 +109,60 @@ export function pintarAccesos() {
         <button class="btn btn-sm btn-danger" type="button" data-sa="eliminar" data-suc="${esc(a.sucursal)}" title="Borra el acceso de la sucursal; el historial de ventas no se toca">Eliminar</button>
       </div></td></tr>`;
   }).join('');
+}
+
+// Sucursales que deberían tener portal: las conocidas (ventas del mes y listado) sin las cerradas ni CENTRAL.
+function sucursalesEsperadas() {
+  const fuera = new Set([...NO_MINORISTA, ...(suc.cerradas?.keys() || [])]);
+  return nombresConocidos().filter((n) => !fuera.has(n));
+}
+
+// Resumen de la instalación: cuántas están listas, cuántas pendientes y cuáles tienen problemas.
+export function pintarResumenInstalacion() {
+  if (!accesosCargados) return;
+  const r = resumenInstalacion(accesosSuc, sucursalesEsperadas());
+  const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
+  $('sa-estado').innerHTML = r.total
+    ? `<span class="chip ok">${r.lista} lista${r.lista === 1 ? '' : 's'}</span><span class="chip warn">${r.pendiente} pendiente${r.pendiente === 1 ? '' : 's'}</span>${r.problema ? `<span class="chip risk">${plural(r.problema, 'con problema', 'con problemas')}</span>` : ''}`
+    : '';
+  if (!r.total) { $('sa-resumen').innerHTML = ''; return; }
+  const ir = (f) => `<button class="btn-link" type="button" data-sa-ir="${esc(f.sucursal)}">${esc(f.sucursal)}</button>`;
+  const kpi = (label, valor, sub, clase) => `<div class="card kpi ${clase}"><span class="kpi-label">${label}</span><span class="kpi-value">${valor}</span><span class="kpi-sub">${sub}</span></div>`;
+  const problemas = r.filas.filter((f) => f.estado === 'problema');
+  const sinEmpezar = r.filas.filter((f) => f.sinEmpezar);
+  const aMedias = r.filas.filter((f) => f.estado === 'pendiente' && !f.sinEmpezar);
+  const conAvisos = r.filas.filter((f) => f.avisos.length);
+  $('sa-resumen').innerHTML = `
+    <h3 class="sa-resumen-titulo">Instalación en las sucursales</h3>
+    <div class="kpis sa-kpis">
+      ${kpi('Listas', r.lista, `de ${r.total} sucursales`, 'sa-kpi-ok')}
+      ${kpi('Pendientes', r.pendiente, r.sinEmpezar ? `${r.sinEmpezar} sin empezar` : 'les falta algún paso', r.pendiente ? 'sa-kpi-warn' : '')}
+      ${kpi('Con problemas', r.problema, r.problema ? 'revisalas abajo' : 'ninguna', r.problema ? 'sa-kpi-risk' : '')}
+    </div>
+    <p class="muted small" style="margin:0 0 10px">Lista = tiene PIN, al menos un equipo autorizado y la ubicación del local, y no hay errores. Se cuentan las sucursales con ventas o del listado (sin las cerradas ni CENTRAL).</p>
+    ${problemas.length ? `<div class="sa-grupo sa-grupo-risk"><b>Con problemas</b><ul>${problemas.map((f) => `<li>${ir(f)}: ${f.problemas.map(esc).join(' · ')}${f.faltan.length ? `<span class="muted small"> · falta ${f.faltan.join(', ')}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
+    ${aMedias.length ? `<div class="sa-grupo sa-grupo-warn"><b>A medio configurar</b><ul>${aMedias.map((f) => `<li>${ir(f)}: falta ${f.faltan.join(', ')}</li>`).join('')}</ul></div>` : ''}
+    ${sinEmpezar.length ? `<div class="sa-grupo"><b>Sin empezar (${sinEmpezar.length})</b> <span class="muted small">Tocá una para asignarle el PIN.</span><p class="sa-nombres">${sinEmpezar.map(ir).join(' ')}</p></div>` : ''}
+    ${conAvisos.length ? `<details class="sa-grupo"><summary><b>Para revisar (${conAvisos.length})</b> <span class="muted small">no impiden entrar</span></summary><ul>${conAvisos.map((f) => `<li>${ir(f)}: ${f.avisos.map(esc).join(' · ')}</li>`).join('')}</ul></details>` : ''}`;
+}
+
+// Lleva a la fila de la sucursal; si todavía no tiene acceso, deja elegida la sucursal para asignarle el PIN.
+function irASucursal(nombre) {
+  const fila = [...document.querySelectorAll('[data-sa-fila]')].find((tr) => tr.dataset.saFila === nombre);
+  if (fila) {
+    fila.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    fila.classList.remove('sa-resaltada'); void fila.offsetWidth; fila.classList.add('sa-resaltada');
+    return;
+  }
+  $('sa-suc').value = nombre;
+  $('sa-suc').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  $('sa-pin').focus({ preventScroll: true });
+}
+
+// Carga los accesos para el resumen sin abrir la tarjeta (al mostrar Administrar).
+export function resumenAlMostrar() {
+  if (!accesosCargados) cargarAccesos();
+  else pintarResumenInstalacion();
 }
 
 export async function accionAcceso(datos, alTerminar) {
