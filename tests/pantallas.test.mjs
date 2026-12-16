@@ -437,6 +437,7 @@ try {
   await mod.tamano(1366, 900);
   await ingresar(mod, 'moderador');
   await mod.ir(`${servidor.url}/app.html`);
+  await mod.quieta(); // que el portal termine de aplicar el rol
   await prueba(mod, 'moderador · entra directo a Tickets y solo ve esa pestaña', async () => {
     assert.equal(await mod.eval('location.hash'), '#tickets');
     assert.deepEqual(await mod.eval(`[...document.querySelectorAll('#tabs .tab')].filter((t) => !t.hidden).map((t) => t.dataset.view)`), ['tickets']);
@@ -454,6 +455,7 @@ try {
   await prueba(mod, 'moderador celular · sin barra inferior, con menú', async () => {
     await mod.tamano(375, 812, true);
     await mod.ir(`${servidor.url}/app.html#tickets`);
+    await mod.quieta();
     assert.equal(await visible(mod, '.nav-inferior'), false);
     assert.ok(await visible(mod, '#menu-btn'), 'sin el botón de menú no puede salir');
     assert.ok(await anchoSobra(mod) <= 1, 'la página se sale de ancho');
