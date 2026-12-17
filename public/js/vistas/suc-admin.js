@@ -1,14 +1,14 @@
 // Sucursales (admin): carga de la planilla diaria, listado y objetivos, horario comercial y portal de sucursales.
 import * as API from '../api.js';
 import { fmtMillones, fmtMiles, fmtPct, fmtFecha, fmtFechaHora, nombreMes, hoyAsuncion } from '../calc.js';
-import { leerHistorialSucursales, fmtDistancia as fmtMetros, resumenInstalacion } from '../portal-sucursal.js';
+import { leerHistorialSucursales, resumenInstalacion } from '../portal-sucursal.js';
 import { leerPlanilla, NO_MINORISTA, leerMaestro, leerObjetivos, controlMaestro, zonaSugerida, normalizarSucursal, repartirObjetivo, parseMonto } from '../sucursales.js';
 import { leerPlanillaHoras, tieneHora, minutos, NOMBRES_DIA } from '../dia-comercial.js';
 import { cierre } from './cierre.js';
 import { $, DIA_CORTO, descargarCsv, esc, fechaDeMes, handleError, leerArchivo, showMsg, wdDe } from './comun.js';
 import { loadSucursales, suc } from './sucursales.js';
 
-// ---- Portal de sucursales (admin): PIN, equipos autorizados, ubicación e historial ----
+// ---- Portal de sucursales (admin): PIN, equipos autorizados e historial ----
 
 export let accesosSuc = [];
 let accesosCargados = false;
@@ -35,14 +35,12 @@ export function setupPortalSucursales() {
     const sucursal = b.dataset.suc;
     const a = accesosSuc.find((x) => x.sucursal === sucursal);
     if (b.dataset.sa === 'codigo') generarCodigo(sucursal);
-    else if (b.dataset.sa === 'ubicacion') editarUbicacion(a);
     else if (b.dataset.sa === 'activo') accionAcceso({ tipo: 'activo', sucursal, activo: !a.activo });
-    else if (b.dataset.sa === 'gps') accionAcceso({ tipo: 'equipo', sucursal, id: b.dataset.id, exigeGps: b.dataset.valor === '1' });
     else if (b.dataset.sa === 'quitar' && confirm(`¿Quitar el equipo "${b.dataset.nombre}" de ${sucursal}? Ya no va a poder ingresar desde ahí.`)) {
       accionAcceso({ tipo: 'equipo', sucursal, id: b.dataset.id, quitar: true });
-    } else if (b.dataset.sa === 'restablecer' && confirm(`¿Restablecer el acceso de ${sucursal}?\n\nSe borran el PIN y todos los equipos autorizados, y se cierran las sesiones abiertas. La ubicación se mantiene.\nDespués asignale un PIN nuevo y autorizá el equipo otra vez.`)) {
+    } else if (b.dataset.sa === 'restablecer' && confirm(`¿Restablecer el acceso de ${sucursal}?\n\nSe borran el PIN y todos los equipos autorizados, y se cierran las sesiones abiertas.\nDespués asignale un PIN nuevo y autorizá el equipo otra vez.`)) {
       accionAcceso({ tipo: 'restablecer', sucursal });
-    } else if (b.dataset.sa === 'eliminar' && confirm(`¿Eliminar el acceso de ${sucursal}?\n\nSe borran el PIN, los equipos y la ubicación, y la sucursal sale de esta lista. El historial de ventas no se toca.`)) {
+    } else if (b.dataset.sa === 'eliminar' && confirm(`¿Eliminar el acceso de ${sucursal}?\n\nSe borran el PIN y los equipos, y la sucursal sale de esta lista. El historial de ventas no se toca.`)) {
       accionAcceso({ tipo: 'eliminar', sucursal });
     }
   });
@@ -75,37 +73,27 @@ export async function cargarAccesos() {
 
 export function pintarAccesos() {
   if (!accesosSuc.length) {
-    $('sa-body').innerHTML = '<tr><td colspan="5" class="muted">Todavía ninguna sucursal tiene acceso. Asigná un PIN para empezar.</td></tr>';
+    $('sa-body').innerHTML = '<tr><td colspan="4" class="muted">Todavía ninguna sucursal tiene acceso. Asigná un PIN para empezar.</td></tr>';
     return;
   }
-  const mapa = (u) => `https://www.google.com/maps?q=${u.lat},${u.lng}`;
   $('sa-body').innerHTML = accesosSuc.map((a) => {
-    const u = a.ubicacion;
-    const ubic = u
-      ? `<a href="${mapa(u)}" target="_blank" rel="noopener">Ver en el mapa</a><br><span class="muted small">${u.fuente === 'manual' ? 'cargada a mano' : 'tomada al autorizar · revisala'} · radio ${a.radio} m</span>`
-      : '<span class="chip warn">Sin ubicación</span>';
     const equipos = a.equipos.length ? `<div class="sa-equipos">${a.equipos.map((e) => `
       <div class="sa-equipo">
         <b>${esc(e.nombre)}</b>
-        <span class="chip ${e.exigeGps ? 'ok' : 'warn'}">${e.exigeGps ? 'Con GPS' : 'Sin GPS'}</span>
-        ${e.exigeGps && e.distanciaAlta !== null && e.distanciaAlta > a.radio ? `<span class="chip risk" title="Distancia a la sucursal cuando se autorizó">autorizado a ${fmtMetros(e.distanciaAlta)}</span>` : ''}
-        ${!e.exigeGps && e.precisionAlta ? `<span class="muted small" title="Sin GPS, el navegador estima la ubicación por internet y puede errar varios km. Este equipo entra solo con el PIN.">ubicación aproximada (±${fmtMetros(e.precisionAlta)})</span>` : ''}
         <span class="muted small">${e.ultimoIngreso ? `último ingreso ${fmtFechaHora(e.ultimoIngreso)}` : `autorizado ${fmtFechaHora(e.creado)}`}</span>
-        <button class="btn-link small" type="button" data-sa="gps" data-suc="${esc(a.sucursal)}" data-id="${esc(e.id)}" data-valor="${e.exigeGps ? '0' : '1'}">${e.exigeGps ? 'No exigir ubicación' : 'Exigir ubicación'}</button>
         <button class="btn-link small" type="button" data-sa="quitar" data-suc="${esc(a.sucursal)}" data-id="${esc(e.id)}" data-nombre="${esc(e.nombre)}">Quitar</button>
       </div>`).join('')}</div>` : '<span class="muted small">Ninguno: generá un código y autorizá el equipo en el local.</span>';
     const ult = a.ingresos[0];
     const intento = ult
-      ? `<span class="chip ${ult.ok ? 'ok' : 'risk'}">${ult.ok ? 'Ingresó' : 'Rechazado'}</span> <span class="muted small">${fmtFechaHora(ult.fecha)}${ult.distancia !== null && ult.distancia !== undefined ? ` · a ${ult.distancia} m` : ''}${ult.ok ? '' : `<br>${esc(ult.motivo)}`}</span>`
+      ? `<span class="chip ${ult.ok ? 'ok' : 'risk'}">${ult.ok ? 'Ingresó' : 'Rechazado'}</span> <span class="muted small">${fmtFechaHora(ult.fecha)}${ult.ok ? '' : `<br>${esc(ult.motivo)}`}</span>`
       : '<span class="muted small">—</span>';
     return `<tr data-sa-fila="${esc(a.sucursal)}">
       <td><b>${esc(a.sucursal)}</b>${a.activo ? '' : ' <span class="chip risk">Desactivada</span>'}${a.conPin ? '' : ' <span class="chip warn">Sin PIN</span>'}</td>
-      <td>${ubic}</td><td>${equipos}</td><td>${intento}</td>
+      <td>${equipos}</td><td>${intento}</td>
       <td class="r"><div class="actions" style="justify-content:flex-end;margin:0">
         <button class="btn btn-sm btn-primary" type="button" data-sa="codigo" data-suc="${esc(a.sucursal)}">Código para equipo</button>
-        <button class="btn btn-sm" type="button" data-sa="ubicacion" data-suc="${esc(a.sucursal)}">Ubicación</button>
         <button class="btn btn-sm" type="button" data-sa="activo" data-suc="${esc(a.sucursal)}">${a.activo ? 'Desactivar' : 'Activar'}</button>
-        <button class="btn btn-sm" type="button" data-sa="restablecer" data-suc="${esc(a.sucursal)}" title="Borra el PIN y los equipos autorizados; mantiene la ubicación">Restablecer</button>
+        <button class="btn btn-sm" type="button" data-sa="restablecer" data-suc="${esc(a.sucursal)}" title="Borra el PIN y los equipos autorizados">Restablecer</button>
         <button class="btn btn-sm btn-danger" type="button" data-sa="eliminar" data-suc="${esc(a.sucursal)}" title="Borra el acceso de la sucursal; el historial de ventas no se toca">Eliminar</button>
       </div></td></tr>`;
   }).join('');
@@ -139,7 +127,7 @@ export function pintarResumenInstalacion() {
       ${kpi('Pendientes', r.pendiente, r.sinEmpezar ? `${r.sinEmpezar} sin empezar` : 'les falta algún paso', r.pendiente ? 'sa-kpi-warn' : '')}
       ${kpi('Con problemas', r.problema, r.problema ? 'revisalas abajo' : 'ninguna', r.problema ? 'sa-kpi-risk' : '')}
     </div>
-    <p class="muted small" style="margin:0 0 10px">Lista = tiene PIN, al menos un equipo autorizado y la ubicación del local, y no hay errores. Se cuentan las sucursales con ventas o del listado (sin las cerradas ni CENTRAL).</p>
+    <p class="muted small" style="margin:0 0 10px">Lista = tiene PIN y al menos un equipo autorizado, y no hay errores. Se cuentan las sucursales con ventas o del listado (sin las cerradas ni CENTRAL).</p>
     ${problemas.length ? `<div class="sa-grupo sa-grupo-risk"><b>Con problemas</b><ul>${problemas.map((f) => `<li>${ir(f)}: ${f.problemas.map(esc).join(' · ')}${f.faltan.length ? `<span class="muted small"> · falta ${f.faltan.join(', ')}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
     ${aMedias.length ? `<div class="sa-grupo sa-grupo-warn"><b>A medio configurar</b><ul>${aMedias.map((f) => `<li>${ir(f)}: falta ${f.faltan.join(', ')}</li>`).join('')}</ul></div>` : ''}
     ${sinEmpezar.length ? `<div class="sa-grupo"><b>Sin empezar (${sinEmpezar.length})</b> <span class="muted small">Tocá una para asignarle el PIN.</span><p class="sa-nombres">${sinEmpezar.map(ir).join(' ')}</p></div>` : ''}
@@ -182,23 +170,12 @@ export async function generarCodigo(sucursal) {
     const el = $('sa-msg');
     el.className = 'alert form-msg alert-ok';
     el.innerHTML = `Código para autorizar un equipo de <b>${esc(sucursal)}</b>: <div class="sa-codigo">${r.codigo.replace(/(\d{4})(\d{4})/, '$1 $2')}</div>
-      Vale por ${r.minutos} minutos y se usa una sola vez. En el local, abrí <b>${esc(location.origin)}/sucursal.html</b> en el equipo, permití la ubicación y cargá el código.`;
+      Vale por ${r.minutos} minutos y se usa una sola vez. En el local, abrí <b>${esc(location.origin)}/sucursal.html</b> en el equipo y cargá el código.`;
     el.hidden = false;
     el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   } catch (err) {
     handleError(err, $('sa-msg'));
   }
-}
-
-export function editarUbicacion(a) {
-  const actual = a.ubicacion ? `${a.ubicacion.lat}, ${a.ubicacion.lng}` : '';
-  const texto = prompt(`Ubicación de ${a.sucursal}: copiala de Google Maps (clic derecho sobre el local → las coordenadas).\nEjemplo: -25.2637, -57.5759`, actual);
-  if (texto === null) return;
-  const m = texto.match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/);
-  if (!m) return showMsg($('sa-msg'), 'No entendí la ubicación. Tiene que ser latitud, longitud (por ejemplo -25.2637, -57.5759).', false);
-  const radio = prompt('Radio permitido alrededor del local, en metros (50 a 5.000):', String(a.radio || 300));
-  if (radio === null) return;
-  accionAcceso({ tipo: 'ubicacion', sucursal: a.sucursal, lat: Number(m[1]), lng: Number(m[2]), radio: Number(radio) });
 }
 
 export async function guardarHistorialSucursales() {

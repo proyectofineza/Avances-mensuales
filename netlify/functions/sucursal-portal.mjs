@@ -1,7 +1,7 @@
 // Portal de cada sucursal (sucursal.html). Solo devuelve datos de la sucursal de la sesión.
 // GET  /api/suc/estado              → { equipo: { sucursal, nombre } | null, sesion }
-// POST /api/suc/autorizar { codigo, nombre, pos } → autoriza este equipo con el código que da el admin
-// POST /api/suc/ingresar  { pin, pos }            → PIN + equipo autorizado + ubicación en el local
+// POST /api/suc/autorizar { codigo, nombre }      → autoriza este equipo con el código que da el admin
+// POST /api/suc/ingresar  { pin }                 → PIN de la sucursal + equipo autorizado
 // POST /api/suc/salir
 // GET  /api/suc/datos?mes=AAAA-MM   → vista de la sucursal (avance, puesto, historial)
 // GET  /api/suc/datos?ver=SUC&mes=  → la misma vista para un usuario del portal interno
@@ -12,7 +12,7 @@ import {
   equipoDe, requireSucursal, getAcceso, setAcceso, nuevoId, cookieEquipo, cookieSesion, borrarSesion,
   registrarIntento, mensualDe,
 } from '../lib/sucursal-acceso.mjs';
-import { leerPosicion, revisarUbicacion, distanciaMetros, vistaSucursal, PRECISION_GPS } from '../../public/js/portal-sucursal.js';
+import { vistaSucursal } from '../../public/js/portal-sucursal.js';
 import { normalizarPesos, normalizarEspeciales } from '../../public/js/calc.js';
 
 const MES_RE = /^\d{4}-\d{2}$/;
@@ -36,7 +36,7 @@ export default handler(async (req, context) => {
     const e = await equipoDe(req);
     let sesion = false;
     try { await requireSucursal(req); sesion = true; } catch { /* sin sesión */ }
-    return json({ equipo: e ? { sucursal: e.acceso.sucursal, nombre: e.equipo.nombre, exigeGps: e.equipo.exigeGps } : null, sesion });
+    return json({ equipo: e ? { sucursal: e.acceso.sucursal, nombre: e.equipo.nombre } : null, sesion });
   }
 
   if (req.method === 'POST' && accion === 'autorizar') {
@@ -52,26 +52,16 @@ export default handler(async (req, context) => {
     const acceso = await getAcceso(datos.sucursal);
     if (!acceso) throw new HttpError(400, 'La sucursal no tiene acceso configurado.');
 
-    // La ubicación al autorizar: si es precisa, el equipo tiene GPS y se le exige al ingresar;
-    // si la sucursal todavía no tenía ubicación, queda esta (el admin la revisa en el mapa).
-    const pos = leerPosicion(body.pos);
-    const precisa = Boolean(pos?.precision && pos.precision <= PRECISION_GPS);
-    if (precisa && !acceso.ubicacion) {
-      acceso.ubicacion = { lat: pos.lat, lng: pos.lng, precision: pos.precision, fuente: 'equipo', fecha: new Date().toISOString() };
-    }
     const equipo = {
       id: nuevoId(),
       nombre: String(body.nombre || '').trim().slice(0, 40) || 'Equipo',
       creado: new Date().toISOString(),
       por: datos.por,
-      exigeGps: precisa,
-      precisionAlta: pos?.precision || null,
-      distanciaAlta: pos && acceso.ubicacion ? Math.round(distanciaMetros(acceso.ubicacion, pos)) : null,
       ultimoIngreso: null,
     };
     acceso.equipos = [...(acceso.equipos || []), equipo];
     await setAcceso(acceso.sucursal, acceso);
-    return json({ sucursal: acceso.sucursal, exigeGps: equipo.exigeGps }, 200, { 'set-cookie': cookieEquipo(acceso.sucursal, equipo.id) });
+    return json({ sucursal: acceso.sucursal }, 200, { 'set-cookie': cookieEquipo(acceso.sucursal, equipo.id) });
   }
 
   if (req.method === 'POST' && accion === 'ingresar') {
@@ -87,8 +77,8 @@ export default handler(async (req, context) => {
       const min = Math.ceil((Date.parse(acceso.bloqueadoHasta) - ahora) / 60000);
       throw new HttpError(429, `Demasiados intentos fallidos. Probá de nuevo en ${min} minuto${min === 1 ? '' : 's'}.`);
     }
-    const fallar = async (status, motivo, extra = {}) => {
-      registrarIntento(acceso, { equipo: equipo.nombre, ok: false, motivo, ...extra });
+    const fallar = async (status, motivo) => {
+      registrarIntento(acceso, { equipo: equipo.nombre, ok: false, motivo });
       await setAcceso(acceso.sucursal, acceso);
       throw new HttpError(status, motivo);
     };
@@ -103,17 +93,10 @@ export default handler(async (req, context) => {
       await fallar(401, 'PIN incorrecto.');
     }
 
-    let distancia = null;
-    if (equipo.exigeGps) {
-      const r = revisarUbicacion(acceso.ubicacion, acceso.radio, leerPosicion(body.pos));
-      distancia = r.distancia ?? null;
-      if (!r.ok) await fallar(403, r.motivo, { distancia });
-    }
-
     acceso.intentosFallidos = 0;
     acceso.bloqueadoHasta = null;
     equipo.ultimoIngreso = new Date().toISOString();
-    registrarIntento(acceso, { equipo: equipo.nombre, ok: true, distancia });
+    registrarIntento(acceso, { equipo: equipo.nombre, ok: true });
     await setAcceso(acceso.sucursal, acceso);
     return json({ sucursal: acceso.sucursal }, 200, { 'set-cookie': cookieSesion(acceso.sucursal, equipo.id, acceso.pinVer) });
   }

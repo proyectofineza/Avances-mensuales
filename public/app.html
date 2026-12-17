@@ -573,11 +573,11 @@
       <details class="card solo-admin suc-carga" id="sa-card">
         <summary>
           <span class="suc-carga-titulo">Portal de sucursales</span>
-          <span class="muted small">PIN, equipos autorizados, ubicación e historial de cada sucursal</span>
+          <span class="muted small">PIN, equipos autorizados e historial de cada sucursal</span>
           <span class="sa-estado" id="sa-estado"></span>
         </summary>
         <div id="sa-resumen" class="sa-resumen"></div>
-        <p class="muted small" style="margin:14px 0 0">Cada sucursal entra en <b id="sa-link"></b> y ve solo su venta, su objetivo, su puesto y su historial. Para entrar necesita: el <b>PIN de la sucursal</b>, un <b>equipo autorizado</b> (se autoriza una vez, en el local, con un código que generás acá) y, si el equipo tiene GPS, <b>estar en el local</b>.</p>
+        <p class="muted small" style="margin:14px 0 0">Cada sucursal entra en <b id="sa-link"></b> y ve solo su venta, su objetivo, su puesto y su historial. Para entrar necesita el <b>PIN de la sucursal</b> y un <b>equipo autorizado</b> (se autoriza una vez, en el local, con un código que generás acá). Desde otro equipo o navegador no entra aunque tenga el PIN.</p>
         <div class="sa-form">
           <div>
             <label for="sa-suc">Sucursal</label>
@@ -593,8 +593,8 @@
         <div class="alert form-msg" id="sa-msg" hidden></div>
         <div class="table-wrap" style="margin-top:14px">
           <table class="suc-tabla sa-tabla">
-            <thead><tr><th>Sucursal</th><th>Ubicación</th><th>Equipos autorizados</th><th>Último intento</th><th class="r">Acciones</th></tr></thead>
-            <tbody id="sa-body"><tr><td colspan="5" class="muted">Cargando…</td></tr></tbody>
+            <thead><tr><th>Sucursal</th><th>Equipos autorizados</th><th>Último intento</th><th class="r">Acciones</th></tr></thead>
+            <tbody id="sa-body"><tr><td colspan="4" class="muted">Cargando…</td></tr></tbody>
           </table>
         </div>
 

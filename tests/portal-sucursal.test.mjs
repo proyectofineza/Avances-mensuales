@@ -1,29 +1,6 @@
-// Portal de sucursales: ubicación, historial por sucursal y la vista de una sucursal.
+// Portal de sucursales: estado de la instalación, historial por sucursal y la vista de una sucursal.
 import assert from 'node:assert/strict';
-import {
-  distanciaMetros, leerPosicion, revisarUbicacion, leerHistorialSucursales, totalesPorSucursal, vistaSucursal,
-} from '../public/js/portal-sucursal.js';
-
-// Distancias: Asunción centro → San Lorenzo ≈ 13 km; 0,001° de latitud ≈ 111 m
-const asu = { lat: -25.2822, lng: -57.6351 }, slo = { lat: -25.3397, lng: -57.5089 };
-assert.ok(Math.abs(distanciaMetros(asu, slo) - 14100) < 600);
-assert.ok(Math.abs(distanciaMetros(asu, { lat: asu.lat + 0.001, lng: asu.lng }) - 111) < 2);
-
-assert.equal(leerPosicion({ lat: 'x', lng: 1 }), null);
-assert.equal(leerPosicion({ lat: 100, lng: 1 }), null);
-assert.deepEqual(leerPosicion({ lat: -25.1, lng: -57.2, precision: 12.6 }), { lat: -25.1, lng: -57.2, precision: 13 });
-
-// En el local, en la puerta (con la imprecisión), lejos, impreciso, sin ubicación
-assert.equal(revisarUbicacion(asu, 300, { ...asu, precision: 10 }).ok, true);
-const puerta = { lat: asu.lat + 0.0035, lng: asu.lng, precision: 100 }; // ≈ 390 m, menos 100 de margen
-assert.equal(revisarUbicacion(asu, 300, puerta).ok, true);
-const lejos = revisarUbicacion(asu, 300, { ...slo, precision: 20 });
-assert.equal(lejos.ok, false); assert.match(lejos.motivo, /km de la sucursal/);
-assert.equal(revisarUbicacion(asu, 300, { ...asu, precision: 3000 }).ok, false);
-assert.equal(revisarUbicacion(asu, 300, null).ok, false);
-assert.equal(revisarUbicacion(null, 300, { ...asu, precision: 5 }).ok, false);
-// La imprecisión se descuenta hasta 150 m: a 600 m con precisión 900 no pasa
-assert.equal(revisarUbicacion(asu, 300, { lat: asu.lat + 0.0054, lng: asu.lng, precision: 900 }).ok, false);
+import { leerHistorialSucursales, totalesPorSucursal, vistaSucursal } from '../public/js/portal-sucursal.js';
 
 // Historial: formato largo
 const largo = leerHistorialSucursales('Sucursal\tAño\tMes\tVenta\nAtyra\t2025\tEnero\t85.000.000\nATYRA\t2025\t2\t79.500.000\nSAN LORENZO 1\t2025\tsetiembre\t120.000.000\nX\t2025\tFoo\t1');
@@ -91,35 +68,39 @@ assert.equal(vistaSucursal({ sucursal: 'NUEVA', mes: '2026-11', filasMes: filas,
   const { estadoInstalacion, resumenInstalacion } = await import('../public/js/portal-sucursal.js');
   const ahora = Date.parse('2026-12-16T12:00:00Z');
   const hace = (h) => new Date(ahora - h * 3600e3).toISOString();
-  const ubic = { lat: -25.28, lng: -57.63, fuente: 'manual' };
-  const eq = (x = {}) => ({ id: 'e1', nombre: 'Celular', exigeGps: true, distanciaAlta: 20, ultimoIngreso: hace(2), ...x });
-  const lista = { sucursal: 'ATYRA', activo: true, conPin: true, radio: 300, ubicacion: ubic, equipos: [eq()], ingresos: [{ fecha: hace(2), equipo: 'Celular', ok: true }] };
+  const eq = (x = {}) => ({ id: 'e1', nombre: 'PC de caja', ultimoIngreso: hace(2), ...x });
+  const lista = { sucursal: 'ATYRA', activo: true, conPin: true, equipos: [eq()], ingresos: [{ fecha: hace(2), equipo: 'PC de caja', ok: true }] };
 
   // Sin acceso: pendiente, sin empezar.
-  assert.deepEqual(estadoInstalacion(null, ahora), { estado: 'pendiente', faltan: ['PIN', 'equipo', 'ubicación'], problemas: [], avisos: [], sinEmpezar: true });
-  // Completa y sin errores.
+  assert.deepEqual(estadoInstalacion(null, ahora), { estado: 'pendiente', faltan: ['PIN', 'equipo'], problemas: [], avisos: [], sinEmpezar: true });
+  // PIN + equipo: lista (la ubicación ya no hace falta).
   const ok = estadoInstalacion(lista, ahora);
   assert.deepEqual([ok.estado, ok.faltan, ok.problemas, ok.avisos], ['lista', [], [], []]);
-  // A medio configurar: PIN sin equipo ni ubicación.
-  assert.deepEqual(estadoInstalacion({ ...lista, ubicacion: null, equipos: [], ingresos: [] }, ahora).faltan, ['equipo', 'ubicación']);
+  // Un acceso viejo sin ubicación, con equipo sin GPS, también queda lista.
+  assert.equal(estadoInstalacion({ ...lista, ubicacion: null, equipos: [eq({ exigeGps: false })] }, ahora).estado, 'lista');
+  // A medio configurar: PIN sin equipo.
+  assert.deepEqual(estadoInstalacion({ ...lista, equipos: [], ingresos: [] }, ahora).faltan, ['equipo']);
   assert.equal(estadoInstalacion({ ...lista, conPin: false }, ahora).estado, 'pendiente');
-  // Problemas: desactivada, bloqueada, último ingreso rechazado, equipo autorizado lejos.
+  // Problemas: desactivada, bloqueada, último ingreso rechazado.
   assert.match(estadoInstalacion({ ...lista, activo: false }, ahora).problemas[0], /desactivado/);
   assert.match(estadoInstalacion({ ...lista, bloqueadoHasta: new Date(ahora + 5 * 60e3).toISOString() }, ahora).problemas[0], /Bloqueada/);
   assert.equal(estadoInstalacion({ ...lista, bloqueadoHasta: hace(1) }, ahora).estado, 'lista'); // el bloqueo ya pasó
-  const rech = estadoInstalacion({ ...lista, ingresos: [{ fecha: hace(1), equipo: 'Celular', ok: false, motivo: 'Estás a 2,3 km de la sucursal.' }, ...lista.ingresos] }, ahora);
+  const rech = estadoInstalacion({ ...lista, ingresos: [{ fecha: hace(1), equipo: 'PC de caja', ok: false, motivo: 'PIN incorrecto.' }, ...lista.ingresos] }, ahora);
   assert.equal(rech.estado, 'problema');
-  assert.match(rech.problemas[0], /Último ingreso rechazado \(Celular\): Estás a 2,3 km/);
+  assert.match(rech.problemas[0], /Último ingreso rechazado \(PC de caja\): PIN incorrecto/);
+  // Los rechazos de cuando se validaba la ubicación ya no cuentan.
+  const viejosGps = ['Estás a 2,3 km de la sucursal. Solo se puede ingresar desde el local.', 'Para ingresar tenés que permitir la ubicación en este equipo.']
+    .map((motivo, i) => ({ fecha: hace(1 + i), equipo: 'Celular', ok: false, motivo }));
+  assert.equal(estadoInstalacion({ ...lista, ingresos: [...viejosGps, { fecha: hace(4), ok: false, motivo: 'La ubicación de este equipo es muy imprecisa.' }, ...lista.ingresos] }, ahora).estado, 'lista');
   // Un rechazo viejo (más de 7 días) no cuenta.
   assert.equal(estadoInstalacion({ ...lista, ingresos: [{ fecha: hace(24 * 9), ok: false, motivo: 'x' }] }, ahora).estado, 'lista');
   // Varios rechazos recientes aunque el último haya entrado.
   const varios = [{ fecha: hace(1), ok: true }, ...[2, 3, 4].map((h) => ({ fecha: hace(h), ok: false, motivo: 'PIN incorrecto.' }))];
   assert.match(estadoInstalacion({ ...lista, ingresos: varios }, ahora).problemas[0], /3 ingresos rechazados/);
-  assert.match(estadoInstalacion({ ...lista, equipos: [eq({ distanciaAlta: 4200 })] }, ahora).problemas[0], /se autorizó a 4,2 km/);
-  // Avisos: sin validar ubicación, ubicación tomada del equipo, nadie ingresó todavía.
-  const av = estadoInstalacion({ ...lista, ubicacion: { ...ubic, fuente: 'equipo' }, equipos: [eq({ exigeGps: false, ultimoIngreso: null })] }, ahora);
+  // Aviso: nadie ingresó todavía (no impide estar lista).
+  const av = estadoInstalacion({ ...lista, equipos: [eq({ ultimoIngreso: null })] }, ahora);
   assert.equal(av.estado, 'lista');
-  assert.equal(av.avisos.length, 3);
+  assert.deepEqual(av.avisos, ['Todavía nadie ingresó con el equipo autorizado.']);
 
   // Resumen: conocidas sin acceso cuentan como sin empezar; las que tienen acceso entran aunque no sean conocidas.
   const r = resumenInstalacion([lista, { ...lista, sucursal: 'LUQUE 1', activo: false }, { ...lista, sucursal: 'ZETA', equipos: [] }], ['ATYRA', 'LUQUE 1', 'CAPIATA', 'AREGUA'], ahora);

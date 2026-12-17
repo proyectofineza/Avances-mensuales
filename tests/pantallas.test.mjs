@@ -242,16 +242,18 @@ try {
     await fetch('/api/suc-admin', { method: 'POST', headers: h, body: JSON.stringify({ tipo: 'pin', sucursal: ${JSON.stringify(SUC)}, pin: '4321' }) });
     return (await fetch('/api/suc-admin', { method: 'POST', headers: h, body: JSON.stringify({ tipo: 'codigo', sucursal: ${JSON.stringify(SUC)} }) }).then((r) => r.json())).codigo;
   })()`);
-  const sinGps = `navigator.geolocation.getCurrentPosition = (ok, mal) => mal({ code: 1 })`;
-  await prueba(suc, 'sucursal · autorizar el equipo e ingresar', async () => {
+  // El portal ya no pide la ubicación: se cuenta si alguien la pide.
+  const contarGps = `window.__gps = 0; navigator.geolocation.getCurrentPosition = () => { window.__gps++; }`;
+  await prueba(suc, 'sucursal · autorizar el equipo e ingresar (sin pedir ubicación)', async () => {
     await suc.ir(`${servidor.url}/sucursal.html`);
-    await suc.eval(sinGps);
+    await suc.eval(contarGps);
     await suc.eval(`document.getElementById('ps-codigo').value = '${codigo}'; document.getElementById('ps-equipo-nombre').value = 'Celular de prueba'; document.getElementById('ps-aut-btn').click()`);
     await suc.quieta();
     await suc.eval(`document.getElementById('ps-pin').value = '4321'; document.getElementById('ps-login-btn').click()`);
     await suc.quieta();
     assert.equal(await textoDe(suc, '#ps-nombre'), SUC);
     assert.ok(await visible(suc, '#ps-secciones'), 'faltan las pestañas Mis ventas / Pedidos de asistencia');
+    assert.equal(await suc.eval('window.__gps'), 0, 'el portal pidió la ubicación');
   });
   await prueba(suc, 'sucursal · levantar un pedido con foto', async () => {
     await suc.eval(`document.querySelector('[data-ps-seccion="asistencia"]').click()`);

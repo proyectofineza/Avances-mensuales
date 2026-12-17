@@ -1,4 +1,4 @@
-// Portal de cada sucursal: autorización del equipo, ingreso con PIN + ubicación y la vista
+// Portal de cada sucursal: autorización del equipo, ingreso con PIN y la vista
 // de su venta, objetivo, puesto e historial. El servidor solo devuelve datos de esta sucursal.
 import { api } from './api.js';
 import { fmtMiles, fmtPct, fmtVar, fmtFecha, fmtFechaHora, nombreMes, estado, MESES } from './calc.js';
@@ -12,18 +12,6 @@ const signo = (v) => (v === null || v === undefined ? '' : v >= 0 ? 'pos' : 'neg
 const MES_CORTO = MESES.map((m) => m.slice(0, 3));
 // En el celular los gráficos se dibujan a su ancho para que el texto se lea.
 const anchoGraf = () => (window.matchMedia('(max-width: 600px)').matches ? 380 : 720);
-
-// Ubicación del navegador (null si no hay o no se permite).
-function ubicacion() {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(null);
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, precision: p.coords.accuracy }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    );
-  });
-}
 
 const error = (el, texto) => { el.textContent = texto; el.hidden = !texto; };
 // Quita espacios y otros caracteres antes de limitar el largo, así un código pegado como "5963 8117" entra completo.
@@ -46,9 +34,7 @@ async function iniciar() {
   $('ps-login').hidden = !estadoAcceso.equipo;
   if (estadoAcceso.equipo) {
     $('ps-login-titulo').textContent = estadoAcceso.equipo.sucursal;
-    $('ps-login-sub').textContent = estadoAcceso.equipo.exigeGps
-      ? 'Ingresá el PIN de la sucursal. Se va a pedir la ubicación del equipo: solo se puede ingresar desde el local.'
-      : 'Ingresá el PIN de la sucursal.';
+    $('ps-login-sub').textContent = 'Ingresá el PIN de la sucursal.';
     $('ps-pin').focus();
   } else $('ps-codigo').focus();
 }
@@ -64,11 +50,9 @@ $('ps-autorizar').addEventListener('submit', async (e) => {
   error($('ps-aut-error'), '');
   const btn = $('ps-aut-btn');
   btn.disabled = true;
-  btn.textContent = 'Tomando la ubicación…';
+  btn.textContent = 'Autorizando…';
   try {
-    const pos = await ubicacion();
-    btn.textContent = 'Autorizando…';
-    await api('POST', 'suc/autorizar', { codigo, nombre, pos });
+    await api('POST', 'suc/autorizar', { codigo, nombre });
     await iniciar();
   } catch (err) {
     error($('ps-aut-error'), err.message);
@@ -85,11 +69,9 @@ $('ps-login').addEventListener('submit', async (e) => {
   error($('ps-login-error'), '');
   const btn = $('ps-login-btn');
   btn.disabled = true;
-  btn.textContent = 'Verificando la ubicación…';
+  btn.textContent = 'Ingresando…';
   try {
-    const pos = await ubicacion();
-    btn.textContent = 'Ingresando…';
-    await api('POST', 'suc/ingresar', { pin, pos });
+    await api('POST', 'suc/ingresar', { pin });
     $('ps-pin').value = '';
     await abrirPortal();
   } catch (err) {

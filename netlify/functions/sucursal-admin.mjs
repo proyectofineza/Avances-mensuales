@@ -2,18 +2,15 @@
 // GET  → { accesos: [...], historia: { meses, sucursales } }
 // POST { tipo: 'pin', sucursal, pin }                → crea el acceso o cambia el PIN (cierra las sesiones abiertas)
 // POST { tipo: 'codigo', sucursal }                  → código de 8 dígitos, 30 minutos, para autorizar un equipo
-// POST { tipo: 'equipo', sucursal, id, exigeGps }    → exigir o no la ubicación a ese equipo
 // POST { tipo: 'equipo', sucursal, id, quitar: true } → quita el equipo (ya no puede ingresar)
-// POST { tipo: 'ubicacion', sucursal, lat, lng, radio } → ubicación y radio del local
 // POST { tipo: 'activo', sucursal, activo }
-// POST { tipo: 'restablecer', sucursal }              → sin PIN, sin equipos ni intentos (mantiene ubicación)
+// POST { tipo: 'restablecer', sucursal }              → sin PIN, sin equipos ni intentos
 // POST { tipo: 'eliminar', sucursal }                 → borra el acceso (el historial de ventas no se toca)
 // POST { tipo: 'historial', registros: { 'AAAA-MM': { SUCURSAL: monto } } } → ventas mensuales de meses anteriores
 import { handler, json, readBody, requireUser, HttpError, hashPin } from '../lib/auth.mjs';
 import { getJSON, setJSON } from '../lib/store.mjs';
 import { listarAccesos, getAcceso, setAcceso, borrarAcceso, anularCodigos, accesoPublico, nuevoCodigo } from '../lib/sucursal-acceso.mjs';
 import { normalizarSucursal } from '../../public/js/sucursales.js';
-import { leerPosicion, RADIO_DEFECTO } from '../../public/js/portal-sucursal.js';
 import { hoyAsuncion } from '../../public/js/calc.js';
 
 const MES_RE = /^\d{4}-\d{2}$/;
@@ -65,7 +62,7 @@ export default handler(async (req) => {
     if (!/^\d{4,6}$/.test(pin)) throw new HttpError(400, 'El PIN debe tener de 4 a 6 dígitos.');
     const { hash, salt } = await hashPin(pin);
     const acceso = {
-      sucursal, activo: true, radio: RADIO_DEFECTO, ubicacion: null, equipos: [], ingresos: [], creado: ahora,
+      sucursal, activo: true, equipos: [], ingresos: [], creado: ahora,
       ...actual,
       pinHash: hash, pinSalt: salt, pinVer: (actual?.pinVer || 0) + 1, pinCambiado: ahora, pinPor: user.nombre,
       intentosFallidos: 0, bloqueadoHasta: null,
@@ -86,32 +83,14 @@ export default handler(async (req) => {
   if (body.tipo === 'equipo') {
     const equipo = actual.equipos?.find((e) => e.id === body.id);
     if (!equipo) throw new HttpError(404, 'Ese equipo ya no está autorizado.');
-    let mensaje;
-    if (body.quitar === true) {
-      actual.equipos = actual.equipos.filter((e) => e.id !== body.id);
-      mensaje = `Se quitó el equipo "${equipo.nombre}" de ${sucursal}.`;
-    } else if (typeof body.exigeGps === 'boolean') {
-      if (body.exigeGps && !actual.ubicacion) throw new HttpError(400, 'Primero cargá la ubicación de la sucursal.');
-      equipo.exigeGps = body.exigeGps;
-      mensaje = body.exigeGps ? `"${equipo.nombre}" solo va a poder ingresar desde el local.` : `"${equipo.nombre}" va a ingresar sin validar la ubicación (solo equipo autorizado).`;
-    } else throw new HttpError(400, 'Solicitud inválida.');
+    if (body.quitar !== true) throw new HttpError(400, 'Solicitud inválida.');
+    actual.equipos = actual.equipos.filter((e) => e.id !== body.id);
     await setAcceso(sucursal, actual);
-    return json({ acceso: accesoPublico(actual), mensaje });
-  }
-
-  if (body.tipo === 'ubicacion') {
-    const pos = leerPosicion(body);
-    if (!pos) throw new HttpError(400, 'La ubicación no es válida. Copiala de Google Maps (por ejemplo -25.2637, -57.5759).');
-    const radio = Math.round(Number(body.radio) || RADIO_DEFECTO);
-    if (radio < 50 || radio > 5000) throw new HttpError(400, 'El radio tiene que estar entre 50 y 5.000 metros.');
-    actual.ubicacion = { lat: pos.lat, lng: pos.lng, precision: null, fuente: 'manual', fecha: ahora, por: user.nombre };
-    actual.radio = radio;
-    await setAcceso(sucursal, actual);
-    return json({ acceso: accesoPublico(actual), mensaje: `Se guardó la ubicación de ${sucursal} (radio ${radio} m).` });
+    return json({ acceso: accesoPublico(actual), mensaje: `Se quitó el equipo "${equipo.nombre}" de ${sucursal}.` });
   }
 
   if (body.tipo === 'restablecer') {
-    // Borra PIN, equipos e intentos; mantiene la ubicación y el radio. Las sesiones abiertas se cierran (pinVer cambia).
+    // Borra PIN, equipos e intentos. Las sesiones abiertas se cierran (pinVer cambia).
     Object.assign(actual, {
       activo: true, pinHash: null, pinSalt: null, pinVer: (actual.pinVer || 0) + 1, pinCambiado: ahora, pinPor: user.nombre,
       equipos: [], ingresos: [], intentosFallidos: 0, bloqueadoHasta: null, restablecido: ahora,
