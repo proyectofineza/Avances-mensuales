@@ -58,9 +58,11 @@ export async function abrirChrome(ejecutable) {
     const errores = [];
     const enVuelo = new Map(); // requestId → url
     let ultimoCambio = Date.now();
+    let cargada = true; // se pone en false al navegar y vuelve a true con el evento load
     oyentes.add((m) => {
       if (m.sessionId !== sessionId) return;
       const p = m.params;
+      if (m.method === 'Page.loadEventFired') { cargada = true; ultimoCambio = Date.now(); }
       if (m.method === 'Runtime.exceptionThrown') errores.push(`Excepción: ${p.exceptionDetails.exception?.description || p.exceptionDetails.text}`);
       if (m.method === 'Runtime.consoleAPICalled' && p.type === 'error') errores.push(`console.error: ${p.args.map((a) => a.value ?? a.description).join(' ')}`);
       if (m.method === 'Log.entryAdded' && p.entry.level === 'error') errores.push(`${p.entry.text}${p.entry.url ? ` (${p.entry.url})` : ''}`);
@@ -84,7 +86,15 @@ export async function abrirChrome(ejecutable) {
         if (process.env.DETALLE) console.log(`    (sigue esperando: ${[...enVuelo.values()].join(', ')})`);
       },
       // Al cambiar de página, lo que quedó pendiente de la anterior ya no cuenta.
-      async ir(url) { enVuelo.clear(); await cmd('Page.navigate', { url }); await pestana.quieta(); },
+      // Espera el evento load (en una PC lenta los módulos pueden tardar en empezar a pedirse) y después la calma.
+      async ir(url) {
+        enVuelo.clear();
+        cargada = false;
+        await cmd('Page.navigate', { url });
+        const inicio = Date.now();
+        while (!cargada && Date.now() - inicio < 15000) await esperar(40);
+        await pestana.quieta();
+      },
       async eval(expr) {
         const r = await cmd('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
         if (r.exceptionDetails) throw new Error(`Error evaluando: ${r.exceptionDetails.exception?.description || r.exceptionDetails.text}`);

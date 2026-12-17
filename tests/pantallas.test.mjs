@@ -42,7 +42,14 @@ async function ingresar(pestana, quien) {
   pestana.errores.length = 0; // el 401 de /api/me antes de ingresar es esperado
 }
 
-const textoDe = (pestana, sel) => pestana.eval(`(document.querySelector(${JSON.stringify(sel)})?.innerText || '').trim()`);
+// Si el elemento todavía está vacío (la pantalla sigue cargando en una PC lenta), espera hasta 5 s a que tenga texto.
+async function textoDe(pestana, sel) {
+  const leer = () => pestana.eval(`(document.querySelector(${JSON.stringify(sel)})?.innerText || '').trim()`);
+  const fin = Date.now() + 5000;
+  let t = await leer();
+  while (!t && Date.now() < fin) { await new Promise((ok) => setTimeout(ok, 100)); t = await leer(); }
+  return t;
+}
 const visible = (pestana, sel) => pestana.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && !e.closest('[hidden]') && e.getClientRects().length > 0; })()`);
 const anchoSobra = (pestana) => pestana.eval('document.documentElement.scrollWidth - document.documentElement.clientWidth');
 const barraInferior = (pestana) => pestana.eval(`[...document.querySelectorAll('.nav-inferior .tab')].filter((t) => t.getClientRects().length).map((t) => t.querySelector('span').textContent.trim())`);
@@ -86,7 +93,10 @@ try {
   });
   await prueba(admin, 'admin · bajo la lupa: piso, historial y panel', async () => {
     await irA(admin, '#sucursales/lupa');
-    assert.match(await textoDe(admin, '#suc-contenido'), /Ninguna sucursal proyecta cerrar por debajo de Gs\. 50 M/); // los datos de prueba venden más
+    // Con un piso de 1 M ninguna queda abajo, sea cual sea la fecha de hoy (los datos de prueba dependen del día).
+    await admin.eval(`(() => { const i = document.getElementById('lupa-piso'); i.value = '1'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await admin.quieta();
+    assert.match(await textoDe(admin, '#suc-contenido'), /Ninguna sucursal proyecta cerrar por debajo de Gs\. 1 M/);
     await admin.eval(`(() => { const i = document.getElementById('lupa-piso'); i.value = '150'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await admin.quieta();
     const n = await admin.eval(`document.querySelectorAll('.lupa-tabla tbody tr[data-suc]').length`);
