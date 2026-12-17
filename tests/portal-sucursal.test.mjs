@@ -72,7 +72,14 @@ assert.equal(vistaSucursal({ sucursal: 'NUEVA', mes: '2026-11', filasMes: filas,
   const lista = { sucursal: 'ATYRA', activo: true, conPin: true, equipos: [eq()], ingresos: [{ fecha: hace(2), equipo: 'PC de caja', ok: true }] };
 
   // Sin acceso: pendiente, sin empezar.
-  assert.deepEqual(estadoInstalacion(null, ahora), { estado: 'pendiente', faltan: ['PIN', 'equipo'], problemas: [], avisos: [], sinEmpezar: true });
+  assert.deepEqual(estadoInstalacion(null, ahora), { estado: 'pendiente', faltan: ['PIN', 'equipo'], problemas: [], avisos: [], sinEmpezar: true, puedeEntrar: false });
+  // Puede entrar: PIN + equipo, ni desactivada ni bloqueada (un PIN mal tipeado no se lo impide).
+  assert.equal(estadoInstalacion(lista, ahora).puedeEntrar, true);
+  assert.equal(estadoInstalacion({ ...lista, equipos: [] }, ahora).puedeEntrar, false);
+  assert.equal(estadoInstalacion({ ...lista, conPin: false }, ahora).puedeEntrar, false);
+  assert.equal(estadoInstalacion({ ...lista, activo: false }, ahora).puedeEntrar, false);
+  assert.equal(estadoInstalacion({ ...lista, bloqueadoHasta: new Date(ahora + 5 * 60e3).toISOString() }, ahora).puedeEntrar, false);
+  assert.equal(estadoInstalacion({ ...lista, ingresos: [{ fecha: hace(1), ok: false, motivo: 'PIN incorrecto.' }] }, ahora).puedeEntrar, true);
   // PIN + equipo: lista (la ubicación ya no hace falta).
   const ok = estadoInstalacion(lista, ahora);
   assert.deepEqual([ok.estado, ok.faltan, ok.problemas, ok.avisos], ['lista', [], [], []]);
@@ -105,6 +112,7 @@ assert.equal(vistaSucursal({ sucursal: 'NUEVA', mes: '2026-11', filasMes: filas,
   // Resumen: conocidas sin acceso cuentan como sin empezar; las que tienen acceso entran aunque no sean conocidas.
   const r = resumenInstalacion([lista, { ...lista, sucursal: 'LUQUE 1', activo: false }, { ...lista, sucursal: 'ZETA', equipos: [] }], ['ATYRA', 'LUQUE 1', 'CAPIATA', 'AREGUA'], ahora);
   assert.deepEqual([r.total, r.lista, r.pendiente, r.problema, r.sinEmpezar], [5, 1, 3, 1, 2]);
+  assert.deepEqual([r.pueden, r.noPueden], [1, 4]); // LUQUE 1 está desactivada: no puede entrar
   assert.deepEqual(r.filas.map((f) => `${f.sucursal}:${f.estado}`), ['AREGUA:pendiente', 'ATYRA:lista', 'CAPIATA:pendiente', 'LUQUE 1:problema', 'ZETA:pendiente']);
   assert.equal(resumenInstalacion([], [], ahora).total, 0);
 }

@@ -145,7 +145,7 @@ export async function arrancarServidor() {
       res.end(String(err?.stack || err));
     }
   });
-  await new Promise((ok) => servidor.listen(0, '127.0.0.1', ok));
+  await new Promise((ok) => servidor.listen(Number(process.env.PUERTO) || 0, '127.0.0.1', ok)); // PUERTO fijo solo para mirarlo a mano
   const url = `http://127.0.0.1:${servidor.address().port}`;
   return { url, datos, cerrar: () => new Promise((ok) => servidor.close(ok)), restaurarFetch: () => { globalThis.fetch = fetchReal; } };
 }

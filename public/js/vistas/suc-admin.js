@@ -111,26 +111,36 @@ export function pintarResumenInstalacion() {
   const r = resumenInstalacion(accesosSuc, sucursalesEsperadas());
   const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
   $('sa-estado').innerHTML = r.total
-    ? `<span class="chip ok">${r.lista} lista${r.lista === 1 ? '' : 's'}</span><span class="chip warn">${r.pendiente} pendiente${r.pendiente === 1 ? '' : 's'}</span>${r.problema ? `<span class="chip risk">${plural(r.problema, 'con problema', 'con problemas')}</span>` : ''}`
+    ? `<span class="chip ok">${r.pueden} pueden entrar</span><span class="chip warn">${r.noPueden} no pueden entrar</span>${r.problema ? `<span class="chip risk">${plural(r.problema, 'con problema', 'con problemas')}</span>` : ''}`
     : '';
   if (!r.total) { $('sa-resumen').innerHTML = ''; return; }
   const ir = (f) => `<button class="btn-link" type="button" data-sa-ir="${esc(f.sucursal)}">${esc(f.sucursal)}</button>`;
   const kpi = (label, valor, sub, clase) => `<div class="card kpi ${clase}"><span class="kpi-label">${label}</span><span class="kpi-value">${valor}</span><span class="kpi-sub">${sub}</span></div>`;
+  const pueden = r.filas.filter((f) => f.puedeEntrar);
+  const noPueden = r.filas.filter((f) => !f.puedeEntrar);
   const problemas = r.filas.filter((f) => f.estado === 'problema');
-  const sinEmpezar = r.filas.filter((f) => f.sinEmpezar);
-  const aMedias = r.filas.filter((f) => f.estado === 'pendiente' && !f.sinEmpezar);
+  const sinPin = noPueden.filter((f) => f.faltan.includes('PIN'));
+  const sinEquipo = noPueden.filter((f) => !f.faltan.includes('PIN') && f.faltan.includes('equipo'));
+  const frenadas = noPueden.filter((f) => !f.faltan.length); // tienen todo, pero están desactivadas o bloqueadas
   const conAvisos = r.filas.filter((f) => f.avisos.length);
+  const nombres = (lista) => `<p class="sa-nombres">${lista.map(ir).join(' ')}</p>`;
+  const subgrupo = (titulo, ayuda, lista, clave) => lista.length ? `<div class="sa-sub" data-sa-grupo="${clave}"><b>${titulo} (${lista.length})</b> <span class="muted small">${ayuda}</span>${nombres(lista)}</div>` : '';
+  const motivoNo = [sinPin.length && `${sinPin.length} sin PIN`, sinEquipo.length && `${sinEquipo.length} sin equipo`, frenadas.length && `${frenadas.length} desactivada${frenadas.length === 1 ? '' : 's'} o bloqueada${frenadas.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
   $('sa-resumen').innerHTML = `
     <h3 class="sa-resumen-titulo">Instalación en las sucursales</h3>
     <div class="kpis sa-kpis">
-      ${kpi('Listas', r.lista, `de ${r.total} sucursales`, 'sa-kpi-ok')}
-      ${kpi('Pendientes', r.pendiente, r.sinEmpezar ? `${r.sinEmpezar} sin empezar` : 'les falta algún paso', r.pendiente ? 'sa-kpi-warn' : '')}
+      ${kpi('Pueden entrar', r.pueden, `de ${r.total} sucursales`, 'sa-kpi-ok')}
+      ${kpi('No pueden entrar', r.noPueden, motivoNo || 'ninguna', r.noPueden ? 'sa-kpi-warn' : '')}
       ${kpi('Con problemas', r.problema, r.problema ? 'revisalas abajo' : 'ninguna', r.problema ? 'sa-kpi-risk' : '')}
     </div>
-    <p class="muted small" style="margin:0 0 10px">Lista = tiene PIN y al menos un equipo autorizado, y no hay errores. Se cuentan las sucursales con ventas o del listado (sin las cerradas ni CENTRAL).</p>
-    ${problemas.length ? `<div class="sa-grupo sa-grupo-risk"><b>Con problemas</b><ul>${problemas.map((f) => `<li>${ir(f)}: ${f.problemas.map(esc).join(' · ')}${f.faltan.length ? `<span class="muted small"> · falta ${f.faltan.join(', ')}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
-    ${aMedias.length ? `<div class="sa-grupo sa-grupo-warn"><b>A medio configurar</b><ul>${aMedias.map((f) => `<li>${ir(f)}: falta ${f.faltan.join(', ')}</li>`).join('')}</ul></div>` : ''}
-    ${sinEmpezar.length ? `<div class="sa-grupo"><b>Sin empezar (${sinEmpezar.length})</b> <span class="muted small">Tocá una para asignarle el PIN.</span><p class="sa-nombres">${sinEmpezar.map(ir).join(' ')}</p></div>` : ''}
+    <p class="muted small" style="margin:0 0 10px">Puede entrar = tiene PIN y al menos un equipo autorizado, y no está desactivada ni bloqueada. Se cuentan las sucursales con ventas o del listado (sin las cerradas ni CENTRAL). Tocá un nombre para ir a esa sucursal.</p>
+    <div class="sa-grupo sa-grupo-ok" id="sa-pueden"><b>Pueden entrar (${pueden.length})</b>${pueden.length ? nombres(pueden) : '<p class="muted small">Ninguna todavía.</p>'}</div>
+    ${noPueden.length ? `<div class="sa-grupo sa-grupo-warn" id="sa-no-pueden"><b>No pueden entrar (${noPueden.length})</b>
+      ${subgrupo('Les falta autorizar el equipo', 'Ya tienen PIN: falta que el encargado autorice la computadora del local.', sinEquipo, 'sin-equipo')}
+      ${subgrupo('Sin PIN', 'Tocá una para asignarle el PIN.', sinPin, 'sin-pin')}
+      ${subgrupo('Desactivadas o bloqueadas', 'Tienen todo configurado, pero hoy no pueden entrar.', frenadas, 'frenadas')}
+    </div>` : ''}
+    ${problemas.length ? `<div class="sa-grupo sa-grupo-risk"><b>Con problemas</b><ul>${problemas.map((f) => `<li>${ir(f)}: ${f.problemas.map(esc).join(' · ')}${f.puedeEntrar ? '<span class="muted small"> · igual puede entrar</span>' : ''}</li>`).join('')}</ul></div>` : ''}
     ${conAvisos.length ? `<details class="sa-grupo"><summary><b>Para revisar (${conAvisos.length})</b> <span class="muted small">no impiden entrar</span></summary><ul>${conAvisos.map((f) => `<li>${ir(f)}: ${f.avisos.map(esc).join(' · ')}</li>`).join('')}</ul></details>` : ''}`;
 }
 

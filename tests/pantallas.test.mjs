@@ -319,15 +319,16 @@ try {
     await admin.quieta();
     try {
     // El estado se ve en el título de la tarjeta, sin abrirla.
-    assert.match(await textoDe(admin, '#sa-estado'), /\d+ listas?\s*\d+ pendientes?/);
+    assert.match(await textoDe(admin, '#sa-estado'), /\d+ pueden entrar\s*\d+ no pueden entrar/);
     await admin.eval(`document.getElementById('sa-card').open = true`);
     await admin.quieta();
     const txt = await textoDe(admin, '#sa-resumen');
     assert.match(txt, /Instalación en las sucursales/);
-    assert.match(txt, /Listas[\s\S]*Pendientes[\s\S]*Con problemas/);
-    assert.match(txt, /Sin empezar \(\d+\)/, 'faltan las sucursales sin acceso');
-    // Tocar una sin empezar la deja elegida para asignarle el PIN.
-    const nombre = await admin.eval(`(() => { const b = [...document.querySelectorAll('#sa-resumen [data-sa-ir]')].at(-1); b.click(); return b.dataset.saIr; })()`);
+    assert.match(txt, /Pueden entrar[\s\S]*No pueden entrar[\s\S]*Con problemas/);
+    assert.match(txt, /Pueden entrar \(\d+\)/, 'falta la lista de las que pueden entrar');
+    assert.match(txt, /No pueden entrar \(\d+\)[\s\S]*Sin PIN \(\d+\)/, 'faltan las sucursales sin acceso');
+    // Tocar una sin PIN la deja elegida para asignarle el PIN.
+    const nombre = await admin.eval(`(() => { const b = [...document.querySelectorAll('#sa-resumen [data-sa-grupo="sin-pin"] [data-sa-ir]')].at(-1); b.click(); return b.dataset.saIr; })()`);
     assert.equal(await admin.eval(`document.getElementById('sa-suc').value`), nombre);
     } finally {
       await admin.eval(`document.getElementById('sa-card').open = false; if (!document.getElementById('suc-admin').hidden) document.getElementById('suc-admin-btn').click()`);

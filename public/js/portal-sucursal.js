@@ -19,14 +19,18 @@ const porUbicacion = (i) => /ubicaci|desde el local/i.test(i?.motivo || '');
 //   problemas: algo anda mal y hay que revisarlo.
 //   avisos:    no impide entrar, pero conviene saberlo.
 export function estadoInstalacion(acceso, ahora = Date.now()) {
-  if (!acceso) return { estado: 'pendiente', faltan: ['PIN', 'equipo'], problemas: [], avisos: [], sinEmpezar: true };
+  if (!acceso) return { estado: 'pendiente', faltan: ['PIN', 'equipo'], problemas: [], avisos: [], sinEmpezar: true, puedeEntrar: false };
   const equipos = acceso.equipos || [];
   const faltan = [];
   if (!acceso.conPin) faltan.push('PIN');
   if (!equipos.length) faltan.push('equipo');
   const problemas = [];
-  if (acceso.activo === false) problemas.push('Acceso desactivado: la sucursal no puede entrar.');
-  if (acceso.bloqueadoHasta && Date.parse(acceso.bloqueadoHasta) > ahora) problemas.push('Bloqueada por PIN equivocado varias veces (se desbloquea sola en unos minutos).');
+  const desactivada = acceso.activo === false;
+  const bloqueada = !!acceso.bloqueadoHasta && Date.parse(acceso.bloqueadoHasta) > ahora;
+  // Puede entrar hoy: tiene PIN, al menos un equipo autorizado, y no está desactivada ni bloqueada.
+  const puedeEntrar = !faltan.length && !desactivada && !bloqueada;
+  if (desactivada) problemas.push('Acceso desactivado: la sucursal no puede entrar.');
+  if (bloqueada) problemas.push('Bloqueada por PIN equivocado varias veces (se desbloquea sola en unos minutos).');
   const desde = ahora - DIAS_RECHAZOS * 864e5;
   const ingresos = (acceso.ingresos || []).filter((i) => Date.parse(i.fecha) >= desde && !porUbicacion(i));
   const rechazos = ingresos.filter((i) => !i.ok);
@@ -36,11 +40,11 @@ export function estadoInstalacion(acceso, ahora = Date.now()) {
   const avisos = [];
   if (equipos.length && !equipos.some((e) => e.ultimoIngreso)) avisos.push('Todavía nadie ingresó con el equipo autorizado.');
   const estado = problemas.length ? 'problema' : faltan.length ? 'pendiente' : 'lista';
-  return { estado, faltan, problemas, avisos, sinEmpezar: false };
+  return { estado, faltan, problemas, avisos, sinEmpezar: false, puedeEntrar };
 }
 
 // Resumen de todas: las sucursales con acceso más las que deberían tenerlo (conocidas), sin repetir.
-// Devuelve { total, lista, pendiente, problema, sinEmpezar, conAvisos, filas: [{ sucursal, ...estado }] }.
+// Devuelve { total, lista, pendiente, problema, sinEmpezar, pueden, noPueden, conAvisos, filas: [{ sucursal, ...estado }] }.
 export function resumenInstalacion(accesos = [], conocidas = [], ahora = Date.now()) {
   const porSuc = new Map(accesos.map((a) => [a.sucursal, a]));
   const nombres = [...new Set([...conocidas, ...porSuc.keys()])].sort((a, b) => a.localeCompare(b, 'es'));
@@ -52,6 +56,8 @@ export function resumenInstalacion(accesos = [], conocidas = [], ahora = Date.no
     pendiente: cuenta((f) => f.estado === 'pendiente'),
     problema: cuenta((f) => f.estado === 'problema'),
     sinEmpezar: cuenta((f) => f.sinEmpezar),
+    pueden: cuenta((f) => f.puedeEntrar),
+    noPueden: cuenta((f) => !f.puedeEntrar),
     conAvisos: cuenta((f) => f.avisos.length),
     filas,
   };

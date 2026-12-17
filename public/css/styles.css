@@ -1708,6 +1708,9 @@ kbd {
 .sa-grupo > summary { cursor: pointer; }
 .sa-grupo-risk { border-color: var(--risk-fg); background: var(--risk-bg); }
 .sa-grupo-warn { border-color: var(--warn-fg); }
+.sa-grupo-ok { border-color: var(--ok-fg); }
+.sa-sub { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); }
+.sa-sub:first-of-type { border-top: 0; padding-top: 0; }
 .sa-nombres { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; }
 .sa-resumen .btn-link { font-weight: 600; }
 @keyframes sa-resaltar { from { background: var(--warn-bg); } to { background: transparent; } }
