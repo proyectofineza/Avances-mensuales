@@ -71,7 +71,7 @@ export function historialHtml(t) {
     else if (h.tipo === 'asignado') accion = h.a ? `lo asignó a <b>${esc(h.a)}</b>` : 'le quitó el responsable';
     else accion = 'comentó';
     return `<li class="tk-h tk-h-${h.quien}">
-      <div class="tk-h-cab"><b>${esc(h.por)}</b>${h.quien === 'sucursal' ? ' <span class="muted small">(sucursal)</span>' : ''} ${accion} <span class="muted small">· ${esc(fmtFechaHora(h.fecha))}</span></div>
+      <div class="tk-h-cab"><b>${esc(h.por)}</b>${h.quien === 'sucursal' && h.por !== 'Sucursal' ? ' <span class="muted small">(sucursal)</span>' : ''} ${accion} <span class="muted small">· ${esc(fmtFechaHora(h.fecha))}</span></div>
       ${h.texto ? `<div class="tk-h-texto">${conSaltos(h.texto)}</div>` : ''}
       ${fotosHtml(t, h.fotos)}
     </li>`;
