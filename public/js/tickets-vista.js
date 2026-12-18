@@ -17,12 +17,12 @@ export const hace = (iso, ahora = Date.now()) => `hace ${duracion(ahora - Date.p
 // Plazo: "Vencido hace 5 h" / "Vence en 20 h" / "Resuelto en 2 d 3 h".
 export function plazoHtml(t, plazos, ahora = Date.now()) {
   if (!estaAbierto(t)) {
-    return t.estado === 'resuelto' && t.cerrado ? `<span class="muted small">Resuelto en ${duracion(Date.parse(t.cerrado) - Date.parse(t.creado))}</span>` : '';
+    return t.estado === 'resuelto' && t.cerrado ? `<span class="muted small tk-plazo">Resuelto en ${duracion(Date.parse(t.cerrado) - Date.parse(t.creado))}</span>` : '';
   }
   const v = venceEn(t, plazos);
   return estaVencido(t, plazos, ahora)
-    ? `<span class="tk-vencido">Vencido hace ${duracion(ahora - v)}</span>`
-    : `<span class="muted small">Vence en ${duracion(v - ahora)}</span>`;
+    ? `<span class="tk-vencido tk-plazo">Vencido hace ${duracion(ahora - v)}</span>`
+    : `<span class="muted small tk-plazo">Vence en ${duracion(v - ahora)}</span>`;
 }
 
 // Fecha corta: 15/12/2026.

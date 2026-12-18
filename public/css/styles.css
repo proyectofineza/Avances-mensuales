@@ -1578,6 +1578,7 @@ kbd {
 .tk-p-media { background: var(--warn-bg); color: var(--warn-fg); }
 .tk-p-baja { background: var(--track); color: var(--text-2); }
 .tk-vencido { color: var(--risk-fg); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.tk-plazo { white-space: nowrap; } /* "Vence en 2 d 5 h" siempre en un renglón */
 .tk-nuevo { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--primary); color: var(--primary-txt); vertical-align: middle; }
 .tk-aviso { margin-bottom: 14px; }
 
@@ -1645,6 +1646,19 @@ kbd {
 .tk-filtros select, .tk-filtros input[type=search] { width: auto; flex: 1 1 160px; max-width: 260px; height: 38px; }
 .tk-mios { display: inline-flex; gap: 6px; align-items: center; margin: 0; font-size: 14px; white-space: nowrap; }
 .tk-lista-tabla td { vertical-align: top; }
+/* Escritorio: el pedido tiene el ancho para leerse (no palabra por palabra) y los chips no se parten.
+   En pantallas medianas el plazo va debajo del estado (sin columna aparte) para que la tabla entre sin desplazarse. */
+.tk-plazo-en-estado { display: none; }
+@media (min-width: 601px) {
+  .tk-lista-tabla td.t-titulo { min-width: 170px; }
+  .tk-lista-tabla td[data-label="Urgencia"], .tk-lista-tabla td[data-label="Estado"] { white-space: nowrap; }
+}
+@media (min-width: 601px) and (max-width: 1200px) {
+  .tk-lista-tabla td.t-titulo { min-width: 140px; }
+  .tk-lista-tabla .tk-col-plazo { display: none; }
+  .tk-plazo-en-estado { display: block; margin-top: 4px; }
+  .tk-plazo-en-estado:empty { display: none; }
+}
 .tk-tomar { margin: 0 0 4px; width: 100%; }
 .tk-datos small { color: var(--text-2); font-size: 12px; }
 .tk-gestion { padding: 14px; border-radius: 16px; background: var(--vidrio-2); border: 1px solid var(--vidrio-borde); }

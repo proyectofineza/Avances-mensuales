@@ -169,16 +169,16 @@ function listaHtml(lista) {
   if (!lista.length) return `<p class="muted" style="margin:12px 0 0">No hay tickets con estos filtros. <button type="button" class="btn btn-sm" data-tk-limpiar>Quitar filtros</button></p>`;
   return `
     <div class="table-wrap"><table class="suc-tabla tk-tabla tk-lista-tabla tarjetas">
-      <thead><tr><th>Ticket</th><th>Sucursal</th><th>Área</th><th>Urgencia</th><th>Estado</th><th>Responsable</th><th class="r">Plazo</th></tr></thead>
+      <thead><tr><th>Ticket</th><th>Sucursal</th><th>Área</th><th>Urgencia</th><th>Estado</th><th>Responsable</th><th class="r tk-col-plazo">Plazo</th></tr></thead>
       <tbody>${lista.map((t) => `
         <tr class="tk-fila-link${estaVencido(t, d.config.plazos) ? ' tk-fila-vencida' : ''}" data-tk-abrir="${esc(t.id)}" tabindex="0">
           <td class="t-titulo"><b>${esc(t.titulo)}</b>${hayNovedad(t, 'interno') && estaAbierto(t) ? ' <span class="tk-nuevo">Nuevo</span>' : ''} ${chipArea(t)}<div class="muted small">${esc(t.numero)} · ${hace(t.creado)}${t.fotos?.length ? ` · ${t.fotos.length} foto${t.fotos.length === 1 ? '' : 's'}` : ''}</div></td>
           <td data-label="Sucursal">${esc(t.sucursal)}</td>
           <td data-label="Área">${esc(nombreArea(d.config, t.area))}</td>
           <td data-label="Urgencia">${chipPrioridad(t)}</td>
-          <td data-label="Estado">${chipEstado(t)}</td>
+          <td data-label="Estado">${chipEstado(t)}<div class="tk-plazo-en-estado">${plazoHtml(t, d.config.plazos)}</div></td>
           <td data-label="Responsable">${t.asignado ? esc(t.asignado.nombre) : '<span class="muted">Sin tomar</span>'}</td>
-          <td class="r" data-label="Plazo">${plazoHtml(t, d.config.plazos)}</td>
+          <td class="r tk-col-plazo" data-label="Plazo">${plazoHtml(t, d.config.plazos)}</td>
         </tr>`).join('')}</tbody>
     </table></div>
     <p class="muted small" style="margin:8px 0 0">${lista.length} ticket${lista.length === 1 ? '' : 's'}.</p>`;
