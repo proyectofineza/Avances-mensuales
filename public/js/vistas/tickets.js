@@ -2,13 +2,13 @@
 // de los responsables de área para tomar los tickets, cambiar el estado, derivarlos y comentar.
 import * as API from '../api.js';
 import {
-  PRIORIDADES, ESTADOS, MAX_FOTOS, MAX_TEXTO, MAX_AREAS, MAX_MARCAS, PLAZOS_INICIALES, AREA_MARCA, AREA_PERMISO, DIAS_ANTICIPACION,
-  estaAbierto, estaVencido, duracion, usaTickets as usaTicketsRol, normalizarMarcas, limpiarMarca,
+  PRIORIDADES, ESTADOS, ESTADO, PRIORIDAD, MAX_FOTOS, MAX_TEXTO, MAX_AREAS, MAX_MARCAS, PLAZOS_INICIALES, AREA_MARCA, AREA_PERMISO, DIAS_ANTICIPACION,
+  estaAbierto, estaVencido, venceEn, duracion, usaTickets as usaTicketsRol, normalizarMarcas, limpiarMarca,
 } from '../tickets.js';
-import { nombreArea, chipEstado, chipPrioridad, chipArea, plazoHtml, historialHtml, datosAreaHtml, hace, hayNovedad, marcarVisto } from '../tickets-vista.js';
+import { nombreArea, chipEstado, chipPrioridad, chipArea, plazoHtml, historialHtml, datosAreaHtml, hace, hayNovedad, marcarVisto, fechaCorta } from '../tickets-vista.js';
 import { selectorFotos } from '../fotos.js';
-import { $, esc, handleError, showMsg, state, partesHash, leerPref, guardarPref } from './comun.js';
-import { fmtFechaHora } from '../calc.js';
+import { $, esc, handleError, showMsg, showNotice, descargarCsv, state, partesHash, leerPref, guardarPref } from './comun.js';
+import { fmtFechaHora, hoyAsuncion } from '../calc.js';
 
 export const tkv = { datos: null, abierto: null };
 const FILTROS_INICIALES = { estado: 'abiertos', area: '', sucursal: '', prio: '', marca: '', mios: false, q: '' };
@@ -152,6 +152,13 @@ function render() {
         <label class="tk-mios"><input type="checkbox" data-tk-filtro="mios"${filtros.mios ? ' checked' : ''}> Solo los míos</label>
         <input type="search" data-tk-filtro="q" value="${esc(filtros.q)}" placeholder="Buscar número, texto o persona" aria-label="Buscar">
       </div>
+      <div class="tk-exportar">
+        <span class="muted small">Resumen de pendientes (con los filtros de área, sucursal, urgencia y búsqueda):</span>
+        <div class="exportar" role="group" aria-label="Exportar pendientes">
+          <button class="btn btn-sm" type="button" data-tk-exportar="excel" title="Descargar para Excel">Excel</button>
+          <button class="btn btn-sm" type="button" data-tk-exportar="pdf" title="Imprimir o guardar como PDF">PDF</button>
+        </div>
+      </div>
       <div id="tk-lista">${listaHtml(lista)}</div>
     </div>`;
 }
@@ -204,6 +211,8 @@ function onClick(e) {
   if (s) { filtros = { ...FILTROS_INICIALES, sucursal: s.dataset.tkSuc }; guardarFiltros(); render(); $('tk-lista').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
   const a = e.target.closest('[data-tk-area]');
   if (a) { filtros = { ...FILTROS_INICIALES, area: a.dataset.tkArea === '?' ? '' : a.dataset.tkArea }; guardarFiltros(); render(); $('tk-lista').scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+  const x = e.target.closest('[data-tk-exportar]');
+  if (x) { exportarPendientes(x.dataset.tkExportar); return; }
   if (e.target.closest('[data-tk-limpiar]')) { filtros = { ...FILTROS_INICIALES, estado: 'todos' }; guardarFiltros(); render(); return; }
   const t = e.target.closest('[data-tk-abrir]');
   if (t) abrirTicket(t.dataset.tkAbrir);
@@ -214,6 +223,163 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   e.target.click();
 });
+
+// ---------- Exportar el resumen de pendientes (Excel y PDF) ----------
+
+// Pendientes = abiertos (abierto, en curso, en espera) con los filtros de la lista. Si el filtro de estado es
+// "Vencidos" o "Sin tomar" se respeta; "Cerrados" o "Todos" se toman como "Abiertos".
+function pendientesParaExportar() {
+  const estado = ['vencidos', 'sin_tomar'].includes(filtros.estado) ? filtros.estado : 'abiertos';
+  const previo = filtros.estado;
+  filtros.estado = estado;
+  try { return { lista: filtrar(tkv.datos.tickets), estado }; } finally { filtros.estado = previo; }
+}
+
+const fechaHoraCorta = (iso) => fmtFechaHora(iso);
+// El título sale de la primera línea de la descripción: en el resumen no se repite.
+function restoDescripcion(t) {
+  const d = String(t.descripcion || '').trim();
+  if (!d || d === t.titulo) return '';
+  const [primera, ...resto] = d.split(/\r?\n/);
+  return primera.replace(/\s+/g, ' ').trim() === t.titulo ? resto.join('\n').trim() : d;
+}
+const detalleExtra = (t) => (t.permiso
+  ? `Vacaciones de ${t.permiso.persona}: ${fechaCorta(t.permiso.desde)}${t.permiso.hasta !== t.permiso.desde ? ` al ${fechaCorta(t.permiso.hasta)}` : ''} (${t.permiso.dias} día${t.permiso.dias === 1 ? '' : 's'}, ${t.permiso.cumple ? 'cumple' : 'no cumple'} los ${DIAS_ANTICIPACION} días)`
+  : [t.marca && `Marca ${t.marca}`, t.codigo && `Código ${t.codigo}`].filter(Boolean).join(' · '));
+const plazoTexto = (t, plazos, ahora) => {
+  const v = venceEn(t, plazos);
+  return estaVencido(t, plazos, ahora) ? `Vencido hace ${duracion(ahora - v)}` : `Vence en ${duracion(v - ahora)}`;
+};
+// Agrupado por área (en el orden de la configuración) y, dentro, en el orden de la bandeja (vencidos y urgentes arriba).
+function porArea(lista, config) {
+  const orden = new Map(config.areas.map((a, i) => [a.id, i]));
+  const grupos = new Map();
+  for (const t of lista) {
+    if (!grupos.has(t.area)) grupos.set(t.area, []);
+    grupos.get(t.area).push(t);
+  }
+  return [...grupos.entries()].sort((a, b) => (orden.get(a[0]) ?? 99) - (orden.get(b[0]) ?? 99))
+    .map(([id, tickets]) => ({ id, nombre: nombreArea(config, id), tickets }));
+}
+function filtrosTexto(estado) {
+  const d = tkv.datos;
+  return [
+    estado === 'vencidos' ? 'Solo vencidos' : estado === 'sin_tomar' ? 'Solo sin tomar' : '',
+    filtros.area && `Área: ${nombreArea(d.config, filtros.area)}`,
+    filtros.sucursal && `Sucursal: ${filtros.sucursal}`,
+    filtros.prio && `Urgencia: ${PRIORIDADES.find((p) => p.id === filtros.prio)?.nombre}`,
+    filtros.marca && `Marca: ${filtros.marca}`,
+    filtros.mios && 'Solo los míos',
+    filtros.q.trim() && `Búsqueda: "${filtros.q.trim()}"`,
+  ].filter(Boolean).join(' · ');
+}
+
+export function exportarPendientes(formato) {
+  const d = tkv.datos;
+  if (!d) return;
+  const { lista, estado } = pendientesParaExportar();
+  if (!lista.length) { showNotice('No hay tareas pendientes con estos filtros.', true); return; }
+  const ahora = Date.now();
+  const hoy = hoyAsuncion();
+  const plazos = d.config.plazos;
+  if (formato === 'excel') {
+    const filas = [['Área', 'Número', 'Sucursal', 'Pedido', 'Descripción', 'Datos del área', 'Urgencia', 'Estado', 'Responsable', 'Levantado', 'Días abierto', 'Plazo', 'Vencido', 'Fotos']];
+    for (const g of porArea(lista, d.config)) {
+      for (const t of g.tickets) {
+        filas.push([
+          g.nombre, t.numero, t.sucursal, t.titulo, restoDescripcion(t), detalleExtra(t),
+          PRIORIDAD[t.prioridad]?.nombre || t.prioridad, ESTADO[t.estado]?.nombre || t.estado, t.asignado?.nombre || 'Sin tomar',
+          fechaHoraCorta(t.creado), Math.floor((ahora - Date.parse(t.creado)) / 864e5), plazoTexto(t, plazos, ahora),
+          estaVencido(t, plazos, ahora) ? 'Sí' : 'No', t.fotos?.length || 0,
+        ]);
+      }
+    }
+    descargarCsv(`tickets-pendientes-${hoy}.csv`, filas);
+    return;
+  }
+  imprimirPendientes(lista, estado, ahora);
+}
+
+// PDF: un documento aparte (en un marco oculto) con el resumen y la tabla por área, y el diálogo de imprimir
+// del navegador para "Guardar como PDF". Así no se imprime el portal con sus menús.
+function imprimirPendientes(lista, estado, ahora) {
+  const d = tkv.datos;
+  const plazos = d.config.plazos;
+  const vencidos = lista.filter((t) => estaVencido(t, plazos, ahora)).length;
+  const urgentes = lista.filter((t) => t.prioridad === 'urgente').length;
+  const sinTomar = lista.filter((t) => t.estado === 'abierto' && !t.asignado).length;
+  const grupos = porArea(lista, d.config);
+  const filtrosTxt = filtrosTexto(estado);
+  const titulo = `Tickets pendientes ${hoyAsuncion()}`;
+  const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm; }
+  * { box-sizing: border-box; }
+  body { font: 11px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1b1f24; margin: 0; }
+  h1 { font-size: 18px; margin: 0; }
+  .sub { color: #5b6470; margin: 2px 0 10px; }
+  .kpis { display: flex; gap: 8px; margin: 0 0 12px; }
+  .kpi { border: 1px solid #d5dae1; border-radius: 8px; padding: 6px 12px; min-width: 110px; }
+  .kpi b { display: block; font-size: 18px; }
+  .kpi.rojo b { color: #b42318; } .kpi.ambar b { color: #a15c00; }
+  h2 { font-size: 13px; margin: 14px 0 4px; padding: 4px 8px; background: #eef1f5; border-radius: 6px; }
+  h2 small { font-weight: 400; color: #5b6470; }
+  table { width: 100%; border-collapse: collapse; page-break-inside: auto; }
+  tr { page-break-inside: avoid; }
+  th { text-align: left; font-size: 10px; text-transform: uppercase; color: #5b6470; border-bottom: 1px solid #c4cad3; padding: 4px 5px; }
+  td { border-bottom: 1px solid #e3e7ec; padding: 5px; vertical-align: top; }
+  td.n { white-space: nowrap; }
+  .desc { color: #3d4550; }
+  .extra { color: #5b6470; font-style: italic; }
+  .venc { color: #b42318; font-weight: 700; }
+  .urg { color: #b42318; font-weight: 700; } .med { color: #a15c00; }
+  .pie { margin-top: 14px; color: #8a929c; font-size: 10px; }
+</style></head><body>
+  <h1>Tareas pendientes · Tickets de asistencia</h1>
+  <p class="sub">Emitido el ${esc(fmtFechaHora(new Date(ahora).toISOString()))} por ${esc(d.yo.nombre)}${filtrosTxt ? ` · ${esc(filtrosTxt)}` : ''}</p>
+  <div class="kpis">
+    <div class="kpi"><b>${lista.length}</b>pendientes</div>
+    <div class="kpi${vencidos ? ' rojo' : ''}"><b>${vencidos}</b>vencidos</div>
+    <div class="kpi${urgentes ? ' ambar' : ''}"><b>${urgentes}</b>urgentes</div>
+    <div class="kpi"><b>${sinTomar}</b>sin tomar</div>
+  </div>
+  ${grupos.map((g) => `
+  <h2>${esc(g.nombre)} <small>· ${g.tickets.length} pendiente${g.tickets.length === 1 ? '' : 's'}</small></h2>
+  <table>
+    <thead><tr><th>Número</th><th>Sucursal</th><th style="width:38%">Pedido</th><th>Urgencia</th><th>Estado</th><th>Responsable</th><th>Levantado</th><th>Plazo</th></tr></thead>
+    <tbody>${g.tickets.map((t) => {
+      const extra = detalleExtra(t);
+      const desc = restoDescripcion(t);
+      return `<tr>
+        <td class="n"><b>${esc(t.numero)}</b></td>
+        <td>${esc(t.sucursal)}</td>
+        <td><b>${esc(t.titulo)}</b>${desc ? `<div class="desc">${esc(desc.length > 300 ? `${desc.slice(0, 299)}…` : desc)}</div>` : ''}${extra ? `<div class="extra">${esc(extra)}</div>` : ''}</td>
+        <td class="${t.prioridad === 'urgente' ? 'urg' : t.prioridad === 'media' ? 'med' : ''}">${esc(PRIORIDAD[t.prioridad]?.nombre || t.prioridad)}</td>
+        <td>${esc(ESTADO[t.estado]?.nombre || t.estado)}</td>
+        <td>${t.asignado ? esc(t.asignado.nombre) : 'Sin tomar'}</td>
+        <td class="n">${esc(fmtFechaHora(t.creado))}</td>
+        <td class="n${estaVencido(t, plazos, ahora) ? ' venc' : ''}">${esc(plazoTexto(t, plazos, ahora))}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table>`).join('')}
+  <p class="pie">Portal de avance de ventas · Fineza. Plazos: urgente ${plazos.urgente} h · media ${plazos.media} h · baja ${plazos.baja} h desde que se levanta el pedido.</p>
+</body></html>`;
+  const marco = document.createElement('iframe');
+  marco.setAttribute('aria-hidden', 'true');
+  marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.append(marco);
+  const doc = marco.contentDocument;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  const quitar = () => setTimeout(() => marco.remove(), 1000);
+  marco.contentWindow.addEventListener('afterprint', quitar, { once: true });
+  setTimeout(() => {
+    marco.contentWindow.focus();
+    marco.contentWindow.print();
+    setTimeout(quitar, 60000); // por si el navegador no avisa al terminar
+  }, 150);
+}
 
 // ---------- Panel de un ticket ----------
 
@@ -247,6 +413,9 @@ function abrirTicket(id, cambiarHash = true) {
       <div class="tk-fila">
         <label>Estado
           <select name="estado">${ESTADOS.map((e) => `<option value="${e.id}"${e.id === t.estado ? ' selected' : ''}>${esc(e.nombre)}</option>`).join('')}</select>
+        </label>
+        <label>Urgencia
+          <select name="prioridad">${PRIORIDADES.map((p) => `<option value="${p.id}"${p.id === t.prioridad ? ' selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>
         </label>
         <label>Área
           <select name="area">${areas.map((a) => `<option value="${esc(a.id)}"${a.id === t.area ? ' selected' : ''}>${esc(a.nombre)}</option>`).join('')}</select>
@@ -290,6 +459,7 @@ async function guardarTicket(t, f, extra = null) {
   const msg = $('tk-gestion-msg');
   const datos = extra || {
     estado: f.elements.estado.value,
+    prioridad: f.elements.prioridad.value !== t.prioridad ? f.elements.prioridad.value : undefined,
     area: f.elements.area.value !== t.area ? f.elements.area.value : undefined,
     asignar: f.elements.area.value === t.area && f.elements.asignar.value !== (t.asignado?.ci || '') ? f.elements.asignar.value : undefined,
     texto: f.elements.texto.value,

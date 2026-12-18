@@ -1,17 +1,65 @@
 // Portal de cada sucursal: estado de la instalación, historial mensual por sucursal y la vista
 // que ve la sucursal (solo sus datos y su puesto). Módulo ES sin dependencias del navegador.
-// El ingreso es PIN de la sucursal + equipo autorizado: ya no se valida la ubicación.
+// El ingreso es PIN de la sucursal + equipo autorizado. Desde un celular, además, hay que estar en el local
+// (GPS): las computadoras del local no tienen GPS y entran solo con PIN y equipo autorizado.
 
 import { normalizarSucursal, parseMonto, resumirMes, ultimoDiaCompleto, avanceSucursales } from './sucursales.js';
 import { PESOS_MINORISTA, repartirMinorista, fraccionPonderada, hoyAsuncion } from './calc.js';
+
+// ---- Ubicación: solo para celulares ----
+
+export const RADIO_DEFECTO = 300;      // metros alrededor del local
+export const PRECISION_MAXIMA = 1000;  // una ubicación menos precisa que esto no sirve para validar
+export const PRECISION_GPS = 150;      // con esta precisión o mejor, la ubicación es del GPS del celular
+
+// ¿Es un teléfono? Por el navegador (user agent) y, si lo manda, el aviso "Sec-CH-UA-Mobile: ?1".
+// Las tablets y las computadoras no cuentan como teléfono.
+export function uaEsCelular(ua = '', chMobile = '') {
+  if (String(chMobile).trim() === '?1') return true;
+  return /iPhone|iPod|Windows Phone|Android.+Mobile|\bMobi/i.test(String(ua)) && !/iPad|Tablet/i.test(String(ua));
+}
+
+// Distancia en metros entre dos puntos { lat, lng } (haversine).
+export function distanciaMetros(a, b) {
+  const rad = (g) => (g * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+
+// Posición enviada por el navegador → { lat, lng, precision } o null si no es válida.
+export function leerPosicion(p) {
+  const lat = Number(p?.lat), lng = Number(p?.lng), precision = Number(p?.precision);
+  if (p?.lat === undefined || p?.lng === undefined || p?.lat === null || p?.lng === null) return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng, precision: Number.isFinite(precision) && precision > 0 ? Math.round(precision) : null };
+}
+
+export const fmtDistancia = (m) => (m >= 1000 ? `${(m / 1000).toLocaleString('es-PY', { maximumFractionDigits: 1 })} km` : `${Math.round(m)} m`);
+
+// ¿La posición está en el local? ref = ubicación de la sucursal { lat, lng }.
+// Se descuenta la imprecisión del GPS (hasta PRECISION_GPS) para no rechazar a quien está en la puerta.
+export function revisarUbicacion(ref, radio, pos) {
+  if (!ref) return { ok: false, motivo: 'La sucursal todavía no tiene su ubicación cargada. Avisá al administrador.' };
+  if (!pos) return { ok: false, motivo: 'Desde el celular tenés que permitir la ubicación para ingresar.' };
+  if (!pos.precision || pos.precision > PRECISION_MAXIMA) {
+    return { ok: false, motivo: 'La ubicación del celular es muy imprecisa. Activá el GPS (ubicación precisa) y probá de nuevo.' };
+  }
+  const distancia = Math.round(distanciaMetros(ref, pos));
+  const margen = Math.min(pos.precision, PRECISION_GPS);
+  if (distancia - margen > (radio || RADIO_DEFECTO)) {
+    return { ok: false, distancia, motivo: `Estás a ${fmtDistancia(distancia)} de la sucursal. Desde el celular solo se puede ingresar en el local.` };
+  }
+  return { ok: true, distancia };
+}
 
 // ---- Estado de la instalación del portal en cada sucursal (resumen del admin) ----
 
 export const DIAS_RECHAZOS = 7;   // ventana para contar ingresos rechazados
 export const RECHAZOS_ALERTA = 3; // desde cuántos rechazos en la ventana se avisa
 
-// Rechazos de cuando se validaba la ubicación: ya no aplican y no cuentan como problema.
-const porUbicacion = (i) => /ubicaci|desde el local/i.test(i?.motivo || '');
+// Rechazos por ubicación (celular fuera del local, sin GPS): no son errores de instalación.
+const porUbicacion = (i) => /ubicaci|desde el local|en el local|de la sucursal\./i.test(i?.motivo || '');
 
 // Estado de una sucursal: 'lista' | 'pendiente' | 'problema'.
 //   acceso: lo que devuelve accesoPublico (o null si la sucursal no tiene acceso todavía).
@@ -37,8 +85,11 @@ export function estadoInstalacion(acceso, ahora = Date.now()) {
   const ult = ingresos[0];
   if (ult && !ult.ok) problemas.push(`Último ingreso rechazado (${ult.equipo || 'equipo'}): ${ult.motivo || 'sin motivo'}`);
   else if (rechazos.length >= RECHAZOS_ALERTA) problemas.push(`${rechazos.length} ingresos rechazados en los últimos ${DIAS_RECHAZOS} días.`);
+  const celulares = equipos.filter((e) => e.movil);
+  if (celulares.length && !acceso.ubicacion) problemas.push('Tiene un celular autorizado pero falta la ubicación del local: desde el celular no va a poder entrar. Cargala con el botón Ubicación.');
   const avisos = [];
   if (equipos.length && !equipos.some((e) => e.ultimoIngreso)) avisos.push('Todavía nadie ingresó con el equipo autorizado.');
+  if (acceso.ubicacion?.fuente === 'equipo') avisos.push('Ubicación del local tomada del celular al autorizarlo: conviene revisarla en el mapa.');
   const estado = problemas.length ? 'problema' : faltan.length ? 'pendiente' : 'lista';
   return { estado, faltan, problemas, avisos, sinEmpezar: false, puedeEntrar };
 }

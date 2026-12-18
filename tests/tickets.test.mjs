@@ -14,11 +14,20 @@ const masDias = (fecha, n) => new Date(Date.parse(`${fecha}T12:00:00Z`) + n * 86
 // ---------- Reglas ----------
 {
   const c = T.normalizarConfig({});
-  assert.deepEqual(c.areas.map((a) => `${a.id}:${a.prefijo}`), ['electricidad:ELE', 'plomeria:PLO', 'rrhh:RRHH', 'albanileria:ALB', 'informatica:INF', 'auditoria:AUD', 'pos:POS', 'heladeras:HEL']);
+  assert.deepEqual(c.areas.map((a) => `${a.id}:${a.prefijo}`), ['electricidad:ELE', 'plomeria:PLO', 'rrhh:RRHH', 'albanileria:ALB', 'herreria:HER', 'informatica:INF', 'auditoria:AUD', 'pos:POS', 'heladeras:HEL']);
+  assert.match(c.areas.find((a) => a.id === 'rrhh').descripcion, /vacaciones/);
+  // Configuración guardada antes de la versión 2: se agrega Herrería y RRHH pasa a vacaciones (una sola vez).
+  const vieja = T.normalizarConfig({ areas: [{ id: 'rrhh', nombre: 'RRHH', descripcion: 'Solicitud de permiso (con 15 días de anticipación)' }, { id: 'informatica', nombre: 'Sistemas', descripcion: 'PC' }] });
+  assert.deepEqual(vieja.areas.map((a) => a.id), ['rrhh', 'informatica', 'herreria']);
+  assert.equal(vieja.areas[0].descripcion, 'Solicitud de vacaciones (con 15 días de anticipación)');
+  assert.equal(vieja.version, T.CONFIG_VERSION);
+  assert.deepEqual(T.normalizarConfig(vieja).areas.map((a) => a.id), ['rrhh', 'informatica', 'herreria']);
+  // Si el admin ya guardó con la versión nueva y quitó Herrería, no vuelve.
+  assert.deepEqual(T.normalizarConfig({ version: 2, areas: [{ id: 'rrhh', nombre: 'RRHH', descripcion: 'Permisos' }] }).areas.map((a) => [a.id, a.descripcion]), [['rrhh', 'Permisos']]);
   assert.deepEqual(c.plazos, { urgente: 24, media: 72, baja: 168 });
   assert.deepEqual(c.marcas, []);
   // Ids y prefijos únicos, nombre obligatorio, plazos fuera de rango vuelven al inicial, el id se conserva al renombrar.
-  const c2 = T.normalizarConfig({ areas: [{ id: 'informatica', nombre: 'Sistemas' }, { nombre: 'Compras' }, { nombre: 'Compras' }, { nombre: '  ' }], plazos: { urgente: 4, media: 0, baja: 9999 }, marcas: ['Fricon', ' fricon ', 'Imbera', ''] });
+  const c2 = T.normalizarConfig({ version: 2, areas: [{ id: 'informatica', nombre: 'Sistemas' }, { nombre: 'Compras' }, { nombre: 'Compras' }, { nombre: '  ' }], plazos: { urgente: 4, media: 0, baja: 9999 }, marcas: ['Fricon', ' fricon ', 'Imbera', ''] });
   assert.deepEqual(c2.areas.map((a) => [a.id, a.prefijo, a.nombre]), [['informatica', 'INF', 'Sistemas'], ['compras', 'COM', 'Compras'], ['compras-2', 'COM2', 'Compras']]);
   assert.deepEqual(c2.plazos, { urgente: 4, media: 72, baja: 168 });
   assert.deepEqual(c2.marcas, ['Fricon', 'Imbera']);
@@ -28,22 +37,31 @@ const masDias = (fecha, n) => new Date(Date.parse(`${fecha}T12:00:00Z`) + n * 86
   const cfg = T.normalizarConfig({});
   const hoy = '2026-12-15';
   assert.match(T.validarNuevo({}, cfg, hoy).error, /área/);
-  assert.match(T.validarNuevo({ area: 'informatica', titulo: 'pc' }, cfg, hoy).error, /pocas palabras/);
-  assert.match(T.validarNuevo({ area: 'informatica', titulo: 'PC no prende', prioridad: 'media' }, cfg, hoy).error, /nombre/);
+  assert.match(T.validarNuevo({ area: 'informatica' }, cfg, hoy).error, /Contá qué pasa/);
+  assert.match(T.validarNuevo({ area: 'informatica', descripcion: 'pc' }, cfg, hoy).error, /Contá qué pasa/);
+  // La sucursal solo manda la descripción: el título sale de la primera línea, urgencia media, reporta "Sucursal".
+  const solo = T.validarNuevo({ area: 'informatica', descripcion: '  PC   no prende\r\n\n\n\nDesde la mañana' }, cfg, hoy).datos;
+  assert.deepEqual(solo, { area: 'informatica', titulo: 'PC no prende', descripcion: 'PC no prende\n\nDesde la mañana', prioridad: 'media', reporta: 'Sucursal', contacto: '' });
+  // Lo que manden de más (versiones anteriores del portal) se respeta.
   const ok = T.validarNuevo({ area: 'informatica', titulo: '  PC   no prende ', prioridad: 'urgente', reporta: 'Ana', descripcion: 'a\r\n\n\n\nb' }, cfg, hoy).datos;
   assert.deepEqual(ok, { area: 'informatica', titulo: 'PC no prende', descripcion: 'a\n\nb', prioridad: 'urgente', reporta: 'Ana', contacto: '' });
+  // Título de una descripción larga: se corta en una palabra entera.
+  const largo = T.tituloDe(`La heladera grande de lácteos del fondo del salón no enfría desde ayer a la tarde y ya se perdió mercadería`);
+  assert.ok(largo.length <= T.MAX_TITULO && largo.endsWith('…') && !/\s…$/.test(largo), largo);
+  assert.equal(T.tituloDe('\n\n  Pierde agua el baño  \notra línea'), 'Pierde agua el baño');
 
-  // RRHH: permiso con persona y fechas; el título se arma solo; aviso de los 15 días.
-  const base = { area: 'rrhh', prioridad: 'media', reporta: 'Ana' };
+  // RRHH: solicitud de vacaciones con persona y fechas; el título se arma solo; aviso de los 15 días.
+  const base = { area: 'rrhh' };
   assert.match(T.validarNuevo({ ...base, permiso: { desde: '2027-01-10' } }, cfg, hoy).error, /quien pide/);
   assert.match(T.validarNuevo({ ...base, permiso: { persona: 'Beto' } }, cfg, hoy).error, /desde qué día/);
   assert.match(T.validarNuevo({ ...base, permiso: { persona: 'Beto', desde: '2027-01-10', hasta: '2027-01-05' } }, cfg, hoy).error, /antes/);
   assert.match(T.validarNuevo({ ...base, permiso: { persona: 'Beto', desde: '2026-12-10' } }, cfg, hoy).error, /antes de hoy/);
   let p = T.validarNuevo({ ...base, permiso: { persona: 'Beto Gómez', desde: '2026-12-30', hasta: '2027-01-02' } }, cfg, hoy).datos;
-  assert.equal(p.titulo, 'Permiso de Beto Gómez');
+  assert.equal(p.titulo, 'Vacaciones de Beto Gómez');
+  assert.equal(p.descripcion, ''); // el comentario es opcional
   assert.deepEqual(p.permiso, { persona: 'Beto Gómez', desde: '2026-12-30', hasta: '2027-01-02', dias: 4, diasAntes: 15, cumple: true, pedido: hoy });
-  p = T.validarNuevo({ ...base, titulo: 'Turno médico', permiso: { persona: 'Beto', desde: '2026-12-29' } }, cfg, hoy).datos;
-  assert.equal(p.titulo, 'Turno médico');
+  p = T.validarNuevo({ ...base, descripcion: 'Viaje familiar', permiso: { persona: 'Beto', desde: '2026-12-29' } }, cfg, hoy).datos;
+  assert.deepEqual([p.titulo, p.descripcion], ['Vacaciones de Beto', 'Viaje familiar']);
   assert.deepEqual([p.permiso.hasta, p.permiso.dias, p.permiso.diasAntes, p.permiso.cumple], ['2026-12-29', 1, 14, false]);
   // Heladeras: sin marcas cargadas no se pide; con marcas, es obligatoria.
   // El código de la heladera es obligatorio siempre (con o sin marcas cargadas).
@@ -153,7 +171,8 @@ r = await suc('GET', 'sucursal');
 assert.equal(r.status, 200);
 assert.equal(r.data.sucursal, 'LUQUE 1');
 assert.equal(r.data.tickets.length, 0);
-assert.equal(r.data.config.areas.length, 8);
+assert.equal(r.data.config.areas.length, 9);
+assert.ok(r.data.config.areas.some((a) => a.nombre === 'Herrería'));
 
 assert.equal((await llamar(api, 'GET', 'tickets/sucursal')).status, 401); // sin sesión
 assert.equal((await suc('POST', 'nuevo', { titulo: 'Algo' })).status, 400);
@@ -176,11 +195,22 @@ const hoy = hoyAsuncion();
 r = await suc('POST', 'nuevo', { area: 'rrhh', prioridad: 'media', reporta: 'Beto', permiso: { persona: 'Carla Ruiz', desde: masDias(hoy, 5) } }, 'CAPIATA 2');
 assert.equal(r.status, 201);
 assert.equal(r.data.ticket.numero, 'RRHH-0001');
-assert.deepEqual([r.data.ticket.titulo, r.data.ticket.permiso.diasAntes, r.data.ticket.permiso.cumple], ['Permiso de Carla Ruiz', 5, false]);
+assert.deepEqual([r.data.ticket.titulo, r.data.ticket.permiso.diasAntes, r.data.ticket.permiso.cumple], ['Vacaciones de Carla Ruiz', 5, false]);
+// Herrería, como lo manda el portal nuevo: solo descripción y foto.
+r = await suc('POST', 'nuevo', { area: 'herreria', descripcion: 'El portón de atrás no cierra\nSe trabó la cerradura', fotos: [FOTO] }, 'CAPIATA 2');
+assert.equal(r.status, 201);
+const tHer = r.data.ticket;
+assert.deepEqual([tHer.numero, tHer.titulo, tHer.prioridad, tHer.reporta, tHer.fotos.length], ['HER-0001', 'El portón de atrás no cierra', 'media', 'Sucursal', 1]);
 
 // Cada sucursal ve solo los suyos.
 assert.deepEqual((await suc('GET', 'sucursal')).data.tickets.map((t) => t.numero).sort(), ['INF-0001', 'PLO-0001']);
-assert.deepEqual((await suc('GET', 'sucursal', null, 'CAPIATA 2')).data.tickets.map((t) => t.numero).sort(), ['INF-0002', 'RRHH-0001']);
+assert.deepEqual((await suc('GET', 'sucursal', null, 'CAPIATA 2')).data.tickets.map((t) => t.numero).sort(), ['HER-0001', 'INF-0002', 'RRHH-0001']);
+// El responsable cambia la urgencia (la sucursal ya no la elige) y queda en el historial.
+r = await int('100', 'POST', 'gestionar', { sucursal: 'CAPIATA 2', id: tHer.id, prioridad: 'urgente' });
+assert.deepEqual([r.status, r.data.ticket.prioridad, r.data.ticket.historial.at(-1).tipo, r.data.ticket.historial.at(-1).a], [200, 'urgente', 'prioridad', 'Urgente']);
+assert.equal((await int('100', 'POST', 'gestionar', { sucursal: 'CAPIATA 2', id: tHer.id, prioridad: 'altisima' })).status, 400);
+// Se cierra para que no cambien las cuentas de abajo.
+await int('100', 'POST', 'gestionar', { sucursal: 'CAPIATA 2', id: tHer.id, estado: 'cancelado', texto: 'Prueba' });
 
 // Cada moderador ve lo de su área; el que tiene "todas" y el admin, todo; el comercial, nada.
 r = await int('200', 'GET', 'lista');
@@ -189,9 +219,9 @@ assert.equal(r.data.yo.veTodo, false);
 r = await int('300', 'GET', 'lista');
 assert.deepEqual(r.data.tickets.map((t) => t.titulo), ['Pérdida de agua en el baño']);
 r = await int('400', 'GET', 'lista');
-assert.equal(r.data.tickets.length, 4);
+assert.equal(r.data.tickets.length, 5); // 4 abiertos y el de Herrería cancelado
 assert.equal(r.data.resumen.sinTomar, 4);
-assert.equal((await int('100', 'GET', 'lista')).data.tickets.length, 4);
+assert.equal((await int('100', 'GET', 'lista')).data.tickets.length, 5);
 assert.equal((await int('500', 'GET', 'lista')).status, 403);
 // Los responsables que se pueden asignar: admin y moderadores (el comercial no).
 assert.deepEqual(r.data.responsables.map((u) => u.nombre), ['Admin', 'Gerente', 'Heladeras Uno', 'Info Uno', 'Plomero Uno']);

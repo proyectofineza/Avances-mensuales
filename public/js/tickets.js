@@ -4,21 +4,28 @@
 
 // Áreas iniciales: se editan desde el portal (Tickets → Configurar áreas). Cada área numera sus tickets
 // en forma correlativa con su prefijo (ELE-0001, ELE-0002…). Dos áreas tienen datos propios:
-//   rrhh      → solicitud de permiso: persona, desde, hasta y aviso de los 15 días de anticipación
+//   rrhh      → solicitud de vacaciones: persona, desde, hasta y aviso de los 15 días de anticipación
+//               (en el código sigue llamándose "permiso": así los tickets viejos se leen igual)
 //   heladeras → marca y código de la heladera (lista de marcas que se va agregando desde Tickets → Marcas)
 export const AREA_PERMISO = 'rrhh';
 export const AREA_MARCA = 'heladeras';
+const DESC_RRHH = 'Solicitud de vacaciones (con 15 días de anticipación)';
+const HERRERIA = { id: 'herreria', prefijo: 'HER', nombre: 'Herrería', descripcion: 'Rejas, portones, cortinas metálicas, soldaduras', activa: true };
 export const AREAS_INICIALES = [
   { id: 'electricidad', prefijo: 'ELE', nombre: 'Electricidad', descripcion: 'Luces, enchufes, tablero, cortes de luz', activa: true },
   { id: 'plomeria', prefijo: 'PLO', nombre: 'Plomería', descripcion: 'Pérdidas de agua, baños, cañerías, desagües', activa: true },
-  { id: 'rrhh', prefijo: 'RRHH', nombre: 'RRHH', descripcion: 'Solicitud de permiso (con 15 días de anticipación)', activa: true },
+  { id: 'rrhh', prefijo: 'RRHH', nombre: 'RRHH', descripcion: DESC_RRHH, activa: true },
   { id: 'albanileria', prefijo: 'ALB', nombre: 'Albañilería', descripcion: 'Paredes, pisos, techos, goteras, pintura', activa: true },
+  HERRERIA,
   { id: 'informatica', prefijo: 'INF', nombre: 'Informática', descripcion: 'PC, impresora, internet, sistema', activa: true },
   { id: 'auditoria', prefijo: 'AUD', nombre: 'Auditoría', descripcion: 'Problemas de auditoría, inventario, diferencias', activa: true },
   { id: 'pos', prefijo: 'POS', nombre: 'POS Dinelco o Bancard', descripcion: 'Terminales de cobro con tarjeta o QR', activa: true },
   { id: 'heladeras', prefijo: 'HEL', nombre: 'Heladeras', descripcion: 'Heladeras y exhibidoras de frío (marca y código)', activa: true },
 ];
-export const DIAS_ANTICIPACION = 15; // los permisos se piden con al menos estos días de anticipación
+export const DIAS_ANTICIPACION = 15; // las vacaciones se piden con al menos estos días de anticipación
+// Versión de la configuración guardada. Al leer una de antes de la 2 se agrega Herrería y RRHH pasa a
+// "Solicitud de vacaciones" (una sola vez: si después el admin quita Herrería, no vuelve a aparecer).
+export const CONFIG_VERSION = 2;
 export const MAX_MARCAS = 40;
 
 export const PRIORIDADES = [
@@ -70,7 +77,12 @@ export function normalizarConfig(src = {}) {
   const usados = new Set();
   const prefijos = new Set();
   const areas = [];
-  for (const a of Array.isArray(src.areas) ? src.areas : AREAS_INICIALES) {
+  let origen = Array.isArray(src.areas) ? src.areas : AREAS_INICIALES;
+  if (Array.isArray(src.areas) && (Number(src.version) || 1) < 2) {
+    origen = origen.map((a) => (a?.id === AREA_PERMISO && /permiso/i.test(a.descripcion || '') ? { ...a, descripcion: DESC_RRHH } : a));
+    if (!origen.some((a) => a?.id === HERRERIA.id) && origen.length < MAX_AREAS) origen = [...origen, HERRERIA];
+  }
+  for (const a of origen) {
     const nombre = limpiar(a?.nombre, 30);
     if (!nombre) continue;
     let id = idDeNombre(a?.id || nombre) || 'area';
@@ -88,7 +100,7 @@ export function normalizarConfig(src = {}) {
     plazos[p.id] = Number.isFinite(h) && h >= 1 && h <= 720 ? h : PLAZOS_INICIALES[p.id];
   }
   const marcas = normalizarMarcas(src.marcas);
-  return { areas: areas.length ? areas : normalizarConfig({ areas: AREAS_INICIALES }).areas, plazos, marcas };
+  return { version: CONFIG_VERSION, areas: areas.length ? areas : normalizarConfig({ areas: AREAS_INICIALES, version: CONFIG_VERSION }).areas, plazos, marcas };
 }
 
 // Marcas de heladeras: sin repetir (sin importar mayúsculas), en orden alfabético.
@@ -109,30 +121,45 @@ export function normalizarMarcas(lista) {
 export const diasEntre = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-// Anticipación de un permiso pedido hoy para la fecha "desde": { diasAntes, cumple }.
+// Anticipación de unas vacaciones pedidas hoy para la fecha "desde": { diasAntes, cumple }.
 export function anticipacion(hoy, desde) {
   const diasAntes = diasEntre(hoy, desde);
   return { diasAntes, cumple: diasAntes >= DIAS_ANTICIPACION };
 }
 
+// Título del ticket a partir de la descripción: la primera línea, cortada en una palabra entera.
+export function tituloDe(descripcion) {
+  const linea = String(descripcion || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
+  const limpio = linea.replace(/\s+/g, ' ');
+  if (limpio.length <= MAX_TITULO) return limpio;
+  const corte = limpio.slice(0, MAX_TITULO - 1);
+  const espacio = corte.lastIndexOf(' ');
+  return `${(espacio > 40 ? corte.slice(0, espacio) : corte).replace(/[\s,.;:]+$/, '')}…`;
+}
+
 // Datos de un ticket nuevo que manda la sucursal. Devuelve { error } o { datos }.
-// hoy: fecha de Asunción (AAAA-MM-DD), para la anticipación de los permisos.
+// La sucursal solo escribe la descripción (y adjunta fotos): el título sale de la descripción, la urgencia
+// arranca en "media" (el responsable la cambia) y quien lo levanta es la sucursal.
+// hoy: fecha de Asunción (AAAA-MM-DD), para la anticipación de las vacaciones.
 export function validarNuevo(body, config, hoy) {
   const area = config.areas.find((a) => a.id === body?.area && a.activa);
   if (!area) return { error: 'Elegí el área que tiene que atender el pedido.' };
   const extra = {};
-  let titulo = limpiar(body?.titulo, MAX_TITULO);
+  const descripcion = limpiarTexto(body?.descripcion, MAX_TEXTO);
+  let titulo = limpiar(body?.titulo, MAX_TITULO) || tituloDe(descripcion);
   if (area.id === AREA_PERMISO) {
     const persona = limpiar(body?.permiso?.persona, MAX_NOMBRE);
     const desde = String(body?.permiso?.desde || '');
     const hasta = String(body?.permiso?.hasta || '') || desde;
-    if (!persona) return { error: 'Poné el nombre de quien pide el permiso.' };
-    if (!FECHA_RE.test(desde) || Number.isNaN(Date.parse(desde))) return { error: 'Elegí desde qué día es el permiso.' };
+    if (!persona) return { error: 'Poné el nombre de quien pide las vacaciones.' };
+    if (!FECHA_RE.test(desde) || Number.isNaN(Date.parse(desde))) return { error: 'Elegí desde qué día son las vacaciones.' };
     if (!FECHA_RE.test(hasta) || Number.isNaN(Date.parse(hasta)) || hasta < desde) return { error: 'El día "hasta" no puede ser antes del día "desde".' };
-    if (desde < hoy) return { error: 'El permiso no puede empezar antes de hoy.' };
-    if (diasEntre(desde, hasta) > 90) return { error: 'El permiso no puede pasar de 90 días.' };
+    if (desde < hoy) return { error: 'Las vacaciones no pueden empezar antes de hoy.' };
+    if (diasEntre(desde, hasta) > 90) return { error: 'Las vacaciones no pueden pasar de 90 días.' };
     extra.permiso = { persona, desde, hasta, dias: diasEntre(desde, hasta) + 1, ...anticipacion(hoy, desde), pedido: hoy };
-    if (titulo.length < 4) titulo = limpiar(`Permiso de ${persona}`, MAX_TITULO);
+    titulo = limpiar(`Vacaciones de ${persona}`, MAX_TITULO);
+  } else if (titulo.length < 4) {
+    return { error: 'Contá qué pasa (ej.: La heladera de lácteos no enfría desde ayer).' };
   }
   if (area.id === AREA_MARCA) {
     if (config.marcas.length) {
@@ -144,12 +171,9 @@ export function validarNuevo(body, config, hoy) {
     if (!codigo) return { error: 'Poné el código de la heladera (está en su etiqueta).' };
     extra.codigo = codigo;
   }
-  if (titulo.length < 4) return { error: 'Escribí en pocas palabras qué pasa (ej.: Heladera de lácteos no enfría).' };
-  const prioridad = PRIORIDAD[body?.prioridad] ? body.prioridad : null;
-  if (!prioridad) return { error: 'Indicá la urgencia.' };
-  const reporta = limpiar(body?.reporta, MAX_NOMBRE);
-  if (!reporta) return { error: 'Poné tu nombre, para que el responsable sepa con quién hablar.' };
-  return { datos: { area: area.id, titulo, descripcion: limpiarTexto(body?.descripcion, MAX_TEXTO), prioridad, reporta, contacto: limpiar(body?.contacto, 30), ...extra } };
+  const prioridad = PRIORIDAD[body?.prioridad] ? body.prioridad : 'media';
+  const reporta = limpiar(body?.reporta, MAX_NOMBRE) || 'Sucursal';
+  return { datos: { area: area.id, titulo, descripcion, prioridad, reporta, contacto: limpiar(body?.contacto, 30), ...extra } };
 }
 
 export const textoComentario = (s) => limpiarTexto(s, MAX_TEXTO);

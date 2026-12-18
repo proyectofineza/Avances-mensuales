@@ -217,7 +217,9 @@ try {
   });
   await prueba(admin, 'admin · configurar áreas de tickets', async () => {
     await admin.eval(`document.getElementById('tk-config-btn').click()`);
-    assert.equal(await admin.eval(`document.querySelectorAll('.tk-areas-tabla tbody tr').length`), 8);
+    assert.equal(await admin.eval(`document.querySelectorAll('.tk-areas-tabla tbody tr').length`), 9);
+    assert.equal(await admin.eval(`[...document.querySelectorAll('.tk-areas-tabla [data-cfg="nombre"]')].some((i) => i.value === 'Herrería')`), true, 'falta Herrería');
+    assert.equal(await admin.eval(`[...document.querySelectorAll('.tk-areas-tabla [data-cfg="descripcion"]')].some((i) => /vacaciones/.test(i.value))`), true, 'RRHH no dice vacaciones');
     await admin.eval(`document.querySelector('[data-cfg-agregar]').click()`);
     await admin.eval(`(() => { const i = document.querySelector('.tk-areas-tabla tbody tr:last-child [data-cfg="nombre"]'); i.value = 'Compras'; })()`);
     await admin.eval(`document.querySelector('[data-cfg-guardar]').click()`);
@@ -232,7 +234,7 @@ try {
     assert.equal(await visible(admin, '#areas-tk .rol-areas'), false, 'las áreas solo se eligen para el moderador');
     await admin.eval(`(() => { const r = document.querySelector('#areas-tk input[name="rol"][value="moderador"]'); r.click(); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     assert.ok(await visible(admin, '#areas-tk .rol-areas'), 'no aparecieron las áreas');
-    assert.equal(await admin.eval(`document.querySelectorAll('#areas-tk input[data-area]').length`), 10, 'faltan las áreas (Todas + 8 + Compras)');
+    assert.equal(await admin.eval(`document.querySelectorAll('#areas-tk input[data-area]').length`), 11, 'faltan las áreas (Todas + 9 + Compras)');
     // Sin áreas no se puede.
     await admin.eval(`document.querySelector('[data-accion="guardar-rol"]').click()`);
     await admin.quieta();
@@ -244,26 +246,61 @@ try {
   });
 
   const SUC = servidor.datos.sucursales[0];
-  const suc = await chrome.nuevaPestana();
-  await suc.tamano(375, 812, true);
-  await ingresar(suc, 'admin'); // para crear el PIN de la sucursal y el código del equipo
-  const codigo = await suc.eval(`(async () => {
+  const crearCodigo = (pestana) => pestana.eval(`(async () => {
     const h = { 'content-type': 'application/json' };
     await fetch('/api/suc-admin', { method: 'POST', headers: h, body: JSON.stringify({ tipo: 'pin', sucursal: ${JSON.stringify(SUC)}, pin: '4321' }) });
     return (await fetch('/api/suc-admin', { method: 'POST', headers: h, body: JSON.stringify({ tipo: 'codigo', sucursal: ${JSON.stringify(SUC)} }) }).then((r) => r.json())).codigo;
   })()`);
-  // El portal ya no pide la ubicación: se cuenta si alguien la pide.
-  const contarGps = `window.__gps = 0; navigator.geolocation.getCurrentPosition = () => { window.__gps++; }`;
-  await prueba(suc, 'sucursal · autorizar el equipo e ingresar (sin pedir ubicación)', async () => {
+  // GPS simulado: cuenta cuántas veces se pide y responde con la posición dada (el local, o lejos).
+  const gpsEn = (lat, lng) => `window.__gps = 0; navigator.geolocation.getCurrentPosition = (ok) => { window.__gps++; ok({ coords: { latitude: ${lat}, longitude: ${lng}, accuracy: 12 } }); }`;
+  const autorizarEIngresar = async (pestana, codigo, nombre) => {
+    await pestana.eval(`document.getElementById('ps-codigo').value = '${codigo}'; document.getElementById('ps-equipo-nombre').value = '${nombre}'; document.getElementById('ps-aut-btn').click()`);
+    await pestana.quieta();
+    await pestana.eval(`document.getElementById('ps-pin').value = '4321'; document.getElementById('ps-login-btn').click()`);
+    await pestana.quieta();
+  };
+
+  // En la computadora del local: entra con PIN y equipo, sin pedir la ubicación.
+  const pc = await chrome.nuevaPestana();
+  await pc.tamano(1366, 900);
+  await ingresar(pc, 'admin'); // para crear el PIN de la sucursal y el código del equipo
+  const codigoPc = await crearCodigo(pc);
+  await prueba(pc, 'sucursal · en la computadora entra sin pedir ubicación', async () => {
+    await pc.ir(`${servidor.url}/sucursal.html`);
+    await pc.eval(gpsEn(0, 0));
+    await autorizarEIngresar(pc, codigoPc, 'PC del local');
+    assert.equal(await textoDe(pc, '#ps-nombre'), SUC);
+    assert.equal(await pc.eval('window.__gps'), 0, 'la computadora pidió la ubicación');
+  });
+  await pc.cerrar();
+
+  // En el celular: pide la ubicación al autorizar (queda la del local) y al entrar; desde lejos no entra.
+  const suc = await chrome.nuevaPestana();
+  await suc.cmd('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-A546E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36' });
+  await suc.tamano(375, 812, true);
+  await ingresar(suc, 'admin');
+  const codigo = await crearCodigo(suc);
+  await prueba(suc, 'sucursal · en el celular valida la ubicación (GPS)', async () => {
     await suc.ir(`${servidor.url}/sucursal.html`);
-    await suc.eval(contarGps);
-    await suc.eval(`document.getElementById('ps-codigo').value = '${codigo}'; document.getElementById('ps-equipo-nombre').value = 'Celular de prueba'; document.getElementById('ps-aut-btn').click()`);
+    await suc.eval(gpsEn(-25.2637, -57.5759));
+    await autorizarEIngresar(suc, codigo, 'Celular de prueba');
+    assert.equal(await textoDe(suc, '#ps-nombre'), SUC);
+    assert.ok(await visible(suc, '#ps-secciones'), 'faltan las pestañas Mis ventas / Pedidos de asistencia');
+    assert.equal(await suc.eval('window.__gps'), 2, 'el celular tiene que pedir la ubicación al autorizar y al entrar');
+    // Sale y prueba desde 3 km: no entra y explica por qué.
+    await suc.eval(`document.getElementById('ps-salir').click()`);
     await suc.quieta();
+    assert.match(await textoDe(suc, '#ps-login-sub'), /se pide la ubicación/);
+    await suc.eval(gpsEn(-25.2907, -57.5759));
+    await suc.eval(`document.getElementById('ps-pin').value = '4321'; document.getElementById('ps-login-btn').click()`);
+    await suc.quieta();
+    assert.match(await textoDe(suc, '#ps-login-error'), /Estás a 3 km de la sucursal/);
+    suc.errores.length = 0; // el 403 esperado
+    await suc.eval(gpsEn(-25.2637, -57.5759));
     await suc.eval(`document.getElementById('ps-pin').value = '4321'; document.getElementById('ps-login-btn').click()`);
     await suc.quieta();
     assert.equal(await textoDe(suc, '#ps-nombre'), SUC);
-    assert.ok(await visible(suc, '#ps-secciones'), 'faltan las pestañas Mis ventas / Pedidos de asistencia');
-    assert.equal(await suc.eval('window.__gps'), 0, 'el portal pidió la ubicación');
+    assert.ok(await anchoSobra(suc) <= 1, 'el portal se sale de ancho en el celular');
   });
   await prueba(suc, 'sucursal · levantar un pedido con foto', async () => {
     await suc.eval(`document.querySelector('[data-ps-seccion="asistencia"]').click()`);
@@ -281,7 +318,8 @@ try {
       f.persona.value = 'Carla Ruiz';
       f.desde.value = ${dia(3)}; f.desde.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
-    assert.ok(await visible(suc, '[data-extra="rrhh"]'), 'faltan los datos del permiso');
+    assert.ok(await visible(suc, '[data-extra="rrhh"]'), 'faltan los datos de las vacaciones');
+    assert.match(await textoDe(suc, '[data-extra="rrhh"]'), /quién pide las vacaciones/i);
     assert.match(await textoDe(suc, '#tk-permiso-aviso'), /No cumple los 15 días/);
     await suc.eval(`(() => { const f = document.getElementById('tk-nuevo-form'); f.desde.value = ${dia(20)}; f.desde.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     assert.match(await textoDe(suc, '#tk-permiso-aviso'), /Cumple los 15 días/);
@@ -292,10 +330,7 @@ try {
     await suc.eval(`(async () => {
       const f = document.getElementById('tk-nuevo-form');
       f.querySelector('input[name="area"][value="informatica"]').click();
-      f.querySelector('input[name="prioridad"][value="urgente"]').click();
-      f.titulo.value = 'PC de caja no prende';
-      f.descripcion.value = 'Desde la mañana no arranca';
-      f.reporta.value = 'Ana Encargada';
+      f.descripcion.value = 'PC de caja no prende\\nDesde la mañana no arranca';
       const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20);
       const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
       const dt = new DataTransfer(); dt.items.add(new File([blob], 'foto.png', { type: 'image/png' }));
@@ -303,6 +338,8 @@ try {
       await new Promise((r) => setTimeout(r, 300));
     })()`);
     assert.equal(await suc.eval(`document.querySelectorAll('#tk-nuevo-form .tk-mini').length`), 1, 'no se mostró la foto');
+    // El formulario es solo descripción e imagen: ni título, ni urgencia, ni nombre.
+    assert.deepEqual(await suc.eval(`['titulo', 'prioridad', 'reporta', 'contacto'].filter((n) => document.querySelector('#tk-nuevo-form [name="' + n + '"]'))`), []);
     await suc.eval(`document.getElementById('tk-enviar').click()`);
     await suc.quieta();
     assert.equal(await visible(suc, '[data-extra="rrhh"]'), false, 'los datos del permiso siguen a la vista');
@@ -343,6 +380,28 @@ try {
     assert.match(await textoDe(admin, '.tk-tablero'), new RegExp(SUC));
     assert.match(await textoDe(admin, '#tk-lista'), /PC de caja no prende/);
     assert.equal(await textoDe(admin, '#tk-badge'), '1', 'el menú no avisa del ticket sin tomar');
+    // Exportar los pendientes: Excel (CSV) y PDF (documento aparte para imprimir).
+    const csv = await admin.eval(`(async () => {
+      const real = URL.createObjectURL;
+      let blob = null;
+      URL.createObjectURL = (b) => { blob = b; return real.call(URL, b); };
+      document.querySelector('[data-tk-exportar="excel"]').click();
+      URL.createObjectURL = real;
+      return blob ? await blob.text() : '';
+    })()`);
+    assert.match(csv, /^\uFEFF?Área;Número;Sucursal;Pedido;Descripción/);
+    assert.match(csv, /Informática;INF-0001;[^;]+;PC de caja no prende;/);
+    const pdf = await admin.eval(`(async () => {
+      document.querySelector('[data-tk-exportar="pdf"]').click();
+      await new Promise((r) => setTimeout(r, 50));
+      const f = [...document.querySelectorAll('iframe')].at(-1);
+      const w = f?.contentWindow;
+      if (w) w.print = () => {}; // en la prueba no se abre el diálogo de imprimir
+      return f?.contentDocument?.body?.innerText || '';
+    })()`);
+    assert.match(pdf, /Tareas pendientes · Tickets de asistencia/);
+    assert.match(pdf, /Informática · 1 pendiente/);
+    assert.match(pdf, /INF-0001/);
     idTicket = await admin.eval(`document.querySelector('[data-tk-abrir]').dataset.tkAbrir`);
     await admin.eval(`document.querySelector('[data-tk-abrir]').click()`);
     assert.ok(await visible(admin, '#tk-panel'), 'no se abrió el panel del ticket');
@@ -375,7 +434,7 @@ try {
     assert.match(await textoDe(suc, '.tk-lista'), /Respuesta nueva/);
     await suc.eval(`document.querySelector('[data-tk-abrir]').click()`);
     assert.match(await textoDe(suc, '.tk-historial'), /Se cambió la fuente/);
-    await suc.eval(`(() => { const f = document.querySelector('[data-tk-comentar]'); f.texto.value = 'Volvió a apagarse'; f.querySelector('[data-reabrir]').click(); })()`);
+    await suc.eval(`(() => { const f = document.querySelector('[data-tk-comentar]'); f.texto.value = 'Volvió a apagarse'; f.nombre.value = 'Ana Encargada'; f.querySelector('[data-reabrir]').click(); })()`);
     await suc.quieta();
     assert.match(await textoDe(suc, '.tk-aviso'), /Se reabrió/);
     assert.match(await textoDe(suc, '.tk-item'), /Abierto/);

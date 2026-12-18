@@ -1,12 +1,12 @@
 // Tickets de asistencia de las sucursales.
 // Sucursal (sesión del portal de sucursales):
 //   GET  /api/tickets/sucursal                 → { sucursal, config, tickets }
-//   POST /api/tickets/nuevo    { area, titulo, descripcion, prioridad, reporta, contacto, fotos: [dataURL] }
+//   POST /api/tickets/nuevo    { area, descripcion, fotos: [dataURL], permiso?, marca?, codigo? }  (título, urgencia y quién reporta salen solos)
 //   POST /api/tickets/comentar { id, texto, nombre, fotos, reabrir }
 // Portal interno (responsables de área, administradores y quien ve todas las áreas):
 //   GET  /api/tickets/sucursal?ver=SUC         → los de una sucursal (solo lectura, vista interna)
 //   GET  /api/tickets/lista                    → { config, tickets, resumen, yo, responsables }
-//   POST /api/tickets/gestionar { sucursal, id, estado?, area?, asignar?, texto?, fotos? }
+//   POST /api/tickets/gestionar { sucursal, id, estado?, prioridad?, area?, asignar?, texto?, fotos? }
 //   PUT  /api/tickets/config   { areas, plazos }   (admin)
 //   PUT  /api/tickets/marcas   { marcas }          (solo admin)
 // Usuarios internos: el admin ve todo; el moderador de tickets, solo sus áreas ('*' = todas).
@@ -20,7 +20,7 @@ import {
 } from '../lib/tickets.mjs';
 import { teamsConfigurado, enviarTarjeta, tarjetaTicket } from '../lib/teams.mjs';
 import {
-  validarNuevo, textoComentario, nombreCorto, formatoNumero, ESTADO, puedeReabrir, puedeVer, veTodo, resumenTickets,
+  validarNuevo, textoComentario, nombreCorto, formatoNumero, ESTADO, PRIORIDAD, puedeReabrir, puedeVer, veTodo, resumenTickets,
   ordenarTickets, estaAbierto, areasDe, editaMarcas,
 } from '../../public/js/tickets.js';
 import { hoyAsuncion } from '../../public/js/calc.js';
@@ -186,6 +186,12 @@ export default handler(async (req, context) => {
         x.cerrado = ESTADO[body.estado].abierto ? null : ahora;
         // Al tomarlo (pasar a "En curso") sin responsable, queda asignado a quien lo tomó.
         if (body.estado === 'en_curso' && !x.asignado) x.asignado = { ci: user.ci, nombre: user.nombre };
+        cambio = true;
+      }
+      if (body.prioridad && body.prioridad !== x.prioridad) {
+        if (!PRIORIDAD[body.prioridad]) throw new HttpError(400, 'Urgencia desconocida.');
+        x.historial.push({ fecha: ahora, tipo: 'prioridad', quien: 'interno', por, de: PRIORIDAD[x.prioridad]?.nombre || x.prioridad, a: PRIORIDAD[body.prioridad].nombre });
+        x.prioridad = body.prioridad;
         cambio = true;
       }
       if (body.area && body.area !== x.area) {

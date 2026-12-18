@@ -28,7 +28,7 @@ export function plazoHtml(t, plazos, ahora = Date.now()) {
 // Fecha corta: 15/12/2026.
 export const fechaCorta = (f) => f.split('-').reverse().join('/');
 
-// Aviso de anticipación de un permiso de RRHH (lo que se ve al pedirlo y en el ticket).
+// Aviso de anticipación de una solicitud de vacaciones de RRHH (lo que se ve al pedirla y en el ticket).
 // p: { diasAntes, cumple }. verbo: 'se pidió' (ticket) o 'lo estás pidiendo' (formulario).
 export function avisoPermisoHtml(p, verbo = 'Se pidió') {
   if (!p) return '';
@@ -38,11 +38,11 @@ export function avisoPermisoHtml(p, verbo = 'Se pidió') {
     : `<div class="tk-permiso-aviso mal" role="status"><b>No cumple</b> los ${DIAS_ANTICIPACION} días de anticipación: ${verbo.toLowerCase()} con ${d}. RRHH lo revisa igual, pero puede no aprobarlo.</div>`;
 }
 
-// Datos propios del área: permiso (persona, fechas, anticipación) o marca y código de la heladera.
+// Datos propios del área: vacaciones (persona, fechas, anticipación) o marca y código de la heladera.
 export function datosAreaHtml(t) {
   if (t.permiso) {
     const p = t.permiso;
-    return `<div class="tk-extra"><div><span>Permiso para</span><strong>${esc(p.persona)}</strong></div>
+    return `<div class="tk-extra"><div><span>Vacaciones de</span><strong>${esc(p.persona)}</strong></div>
       <div><span>Fechas</span><strong>${fechaCorta(p.desde)}${p.hasta !== p.desde ? ` al ${fechaCorta(p.hasta)}` : ''}</strong><small>${p.dias} día${p.dias === 1 ? '' : 's'}</small></div></div>
       ${avisoPermisoHtml(p)}`;
   }
@@ -66,6 +66,7 @@ export function historialHtml(t) {
     let accion;
     if (h.tipo === 'alta') accion = 'levantó el ticket';
     else if (h.tipo === 'estado') accion = h.a === 'abierto' && h.quien === 'sucursal' ? '<b>reabrió</b> el ticket' : `cambió el estado a <b>${esc(ESTADO[h.a]?.nombre || h.a)}</b>`;
+    else if (h.tipo === 'prioridad') accion = `cambió la urgencia a <b>${esc(h.a)}</b>`;
     else if (h.tipo === 'area') accion = `lo pasó de <b>${esc(h.de)}</b> a <b>${esc(h.a)}</b>`;
     else if (h.tipo === 'asignado') accion = h.a ? `lo asignó a <b>${esc(h.a)}</b>` : 'le quitó el responsable';
     else accion = 'comentó';

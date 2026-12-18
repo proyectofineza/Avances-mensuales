@@ -2,7 +2,7 @@
 // con foto y urgencia, y seguir lo que responde el responsable.
 import { api } from './api.js';
 import {
-  PRIORIDADES, MAX_FOTOS, MAX_TITULO, MAX_TEXTO, estaAbierto, puedeReabrir, DIAS_REABRIR, AREA_PERMISO, AREA_MARCA, MAX_CODIGO, DIAS_ANTICIPACION, anticipacion,
+  MAX_FOTOS, MAX_TEXTO, estaAbierto, puedeReabrir, DIAS_REABRIR, AREA_PERMISO, AREA_MARCA, MAX_CODIGO, DIAS_ANTICIPACION, anticipacion,
 } from './tickets.js';
 import { esc, nombreArea, chipEstado, chipPrioridad, chipArea, plazoHtml, historialHtml, datosAreaHtml, avisoPermisoHtml, hace, hayNovedad, marcarVisto } from './tickets-vista.js';
 import { hoyAsuncion } from './calc.js';
@@ -112,13 +112,13 @@ function formHtml(d) {
       </fieldset>
       <div class="tk-extra-campos" data-extra="${AREA_PERMISO}" hidden>
         <div class="tk-fila">
-          <label>¿Quién pide el permiso? <input name="persona" maxlength="40" autocomplete="off" placeholder="Nombre y apellido"></label>
+          <label>¿Quién pide las vacaciones? <input name="persona" maxlength="40" autocomplete="off" placeholder="Nombre y apellido"></label>
         </div>
         <div class="tk-fila">
           <label>Desde <input type="date" name="desde" min="${hoyAsuncion()}"></label>
           <label>Hasta <span class="muted small">(si es un solo día, dejalo vacío)</span><input type="date" name="hasta" min="${hoyAsuncion()}"></label>
         </div>
-        <p class="muted small" style="margin:0">Los permisos se piden con al menos ${DIAS_ANTICIPACION} días de anticipación.</p>
+        <p class="muted small" style="margin:0">Las vacaciones se piden con al menos ${DIAS_ANTICIPACION} días de anticipación.</p>
         <div id="tk-permiso-aviso"></div>
       </div>
       <div class="tk-extra-campos" data-extra="${AREA_MARCA}" hidden>
@@ -131,25 +131,12 @@ function formHtml(d) {
           </label>
         </div>
       </div>
-      <label><span data-titulo-txt>¿Qué pasa?</span> <span class="muted small" data-titulo-ayuda>(en pocas palabras)</span>
-        <input name="titulo" maxlength="${MAX_TITULO}" placeholder="Ej.: Heladera de lácteos no enfría" autocomplete="off">
+      <label><span data-desc-txt>Descripción</span> <span class="muted small" data-desc-ayuda></span>
+        <textarea name="descripcion" rows="4" maxlength="${MAX_TEXTO}" placeholder="Qué pasa, desde cuándo y qué se necesita. Ej.: La heladera de lácteos no enfría desde ayer."></textarea>
       </label>
-      <label>Detalle <span class="muted small">(opcional)</span>
-        <textarea name="descripcion" rows="3" maxlength="${MAX_TEXTO}" placeholder="Desde cuándo pasa, qué probaste, qué se necesita"></textarea>
-      </label>
-      <fieldset>
-        <legend>Urgencia</legend>
-        <div class="tk-opciones tk-opciones-prio">${PRIORIDADES.map((p) => `
-          <label class="tk-opcion tk-op-${p.id}"><input type="radio" name="prioridad" value="${p.id}"${p.id === 'media' ? ' checked' : ''}><span><b>${esc(p.nombre)}</b><small>${esc(p.descripcion)}</small></span></label>`).join('')}
-        </div>
-      </fieldset>
-      <div class="tk-fila">
-        <label>Tu nombre <input name="reporta" maxlength="40" value="${esc(leer('tk-nombre'))}" autocomplete="name"></label>
-        <label>Teléfono o interno <span class="muted small">(opcional)</span><input name="contacto" maxlength="30" inputmode="tel" value="${esc(leer('tk-contacto'))}"></label>
-      </div>
-      <div class="tk-fila">
-        <label class="btn btn-sm tk-foto-btn">Sacar o adjuntar foto<input type="file" accept="image/*" multiple hidden data-tk-foto></label>
-        <span class="muted small">Hasta ${MAX_FOTOS} fotos. Ayuda mucho al responsable.</span>
+      <div class="tk-imagen">
+        <span class="tk-imagen-txt">Imagen <span class="muted small">(opcional, hasta ${MAX_FOTOS})</span></span>
+        <label class="btn tk-foto-btn">Sacar o adjuntar foto<input type="file" accept="image/*" multiple hidden data-tk-foto></label>
       </div>
       <div class="tk-minis" data-tk-previa hidden></div>
       <div class="alert alert-error" id="tk-nuevo-error" hidden></div>
@@ -166,18 +153,25 @@ function prepararForm(raiz) {
   const err = $('tk-nuevo-error');
   const mostrarError = (m) => { err.textContent = m; err.hidden = !m; };
   fotosNuevo = selectorFotos(f.querySelector('[data-tk-foto]'), f.querySelector('[data-tk-previa]'), { max: MAX_FOTOS, alError: mostrarError });
-  // Campos propios del área elegida (permiso de RRHH, marca y código de la heladera) y aviso de los 15 días.
+  // Campos propios del área elegida (vacaciones de RRHH, marca y código de la heladera) y aviso de los 15 días.
   const actualizar = () => {
     const area = f.elements.area.value;
     f.querySelectorAll('[data-extra]').forEach((el) => { el.hidden = el.dataset.extra !== area; });
     const permiso = area === AREA_PERMISO;
-    f.querySelector('[data-titulo-txt]').textContent = permiso ? 'Motivo' : '¿Qué pasa?';
-    f.querySelector('[data-titulo-ayuda]').textContent = permiso ? '(opcional, ej.: trámite personal)' : '(en pocas palabras)';
-    f.elements.titulo.placeholder = permiso ? 'Ej.: Trámite en el banco' : 'Ej.: Heladera de lácteos no enfría';
+    f.querySelector('[data-desc-txt]').textContent = permiso ? 'Comentario' : 'Descripción';
+    f.querySelector('[data-desc-ayuda]').textContent = permiso ? '(opcional)' : '';
+    f.elements.descripcion.placeholder = permiso ? 'Algo que RRHH tenga que saber (opcional).' : 'Qué pasa, desde cuándo y qué se necesita. Ej.: La heladera de lácteos no enfría desde ayer.';
     const desde = f.elements.desde.value;
     $('tk-permiso-aviso').innerHTML = permiso && desde ? avisoPermisoHtml(anticipacion(hoyAsuncion(), desde), 'Lo estás pidiendo') : '';
   };
-  f.addEventListener('change', actualizar);
+  f.addEventListener('change', (e) => {
+    actualizar();
+    // En el celular, al elegir el área se baja a lo que sigue (sus datos o la descripción).
+    if (e.target.name === 'area' && window.matchMedia('(max-width: 600px)').matches) {
+      const sigue = f.querySelector(`[data-extra="${CSS.escape(e.target.value)}"]:not([hidden])`) || f.elements.descripcion;
+      sigue.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
   actualizar();
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -190,8 +184,6 @@ function prepararForm(raiz) {
     btn.textContent = 'Enviando…';
     try {
       const { ticket } = await api('POST', 'tickets/nuevo', { ...datos, fotos: fotosNuevo.lista() });
-      guardar('tk-nombre', datos.reporta.trim());
-      guardar('tk-contacto', (datos.contacto || '').trim());
       marcarVisto(ticket);
       tk.form = false;
       tk.abierto = ticket.id;
@@ -203,7 +195,7 @@ function prepararForm(raiz) {
       btn.textContent = 'Enviar pedido';
     }
   });
-  f.querySelector('[name="titulo"]').focus();
+  f.querySelector('input[name="area"]')?.focus();
 }
 
 let fotosComentario = null;

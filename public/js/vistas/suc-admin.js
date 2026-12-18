@@ -1,7 +1,7 @@
 // Sucursales (admin): carga de la planilla diaria, listado y objetivos, horario comercial y portal de sucursales.
 import * as API from '../api.js';
 import { fmtMillones, fmtMiles, fmtPct, fmtFecha, fmtFechaHora, nombreMes, hoyAsuncion } from '../calc.js';
-import { leerHistorialSucursales, resumenInstalacion } from '../portal-sucursal.js';
+import { leerHistorialSucursales, resumenInstalacion, fmtDistancia, RADIO_DEFECTO } from '../portal-sucursal.js';
 import { leerPlanilla, NO_MINORISTA, leerMaestro, leerObjetivos, controlMaestro, zonaSugerida, normalizarSucursal, repartirObjetivo, parseMonto } from '../sucursales.js';
 import { leerPlanillaHoras, tieneHora, minutos, NOMBRES_DIA } from '../dia-comercial.js';
 import { cierre } from './cierre.js';
@@ -35,6 +35,7 @@ export function setupPortalSucursales() {
     const sucursal = b.dataset.suc;
     const a = accesosSuc.find((x) => x.sucursal === sucursal);
     if (b.dataset.sa === 'codigo') generarCodigo(sucursal);
+    else if (b.dataset.sa === 'ubicacion') editarUbicacion(a);
     else if (b.dataset.sa === 'activo') accionAcceso({ tipo: 'activo', sucursal, activo: !a.activo });
     else if (b.dataset.sa === 'quitar' && confirm(`¿Quitar el equipo "${b.dataset.nombre}" de ${sucursal}? Ya no va a poder ingresar desde ahí.`)) {
       accionAcceso({ tipo: 'equipo', sucursal, id: b.dataset.id, quitar: true });
@@ -73,25 +74,33 @@ export async function cargarAccesos() {
 
 export function pintarAccesos() {
   if (!accesosSuc.length) {
-    $('sa-body').innerHTML = '<tr><td colspan="4" class="muted">Todavía ninguna sucursal tiene acceso. Asigná un PIN para empezar.</td></tr>';
+    $('sa-body').innerHTML = '<tr><td colspan="5" class="muted">Todavía ninguna sucursal tiene acceso. Asigná un PIN para empezar.</td></tr>';
     return;
   }
+  const mapa = (u) => `https://www.google.com/maps?q=${u.lat},${u.lng}`;
   $('sa-body').innerHTML = accesosSuc.map((a) => {
+    const u = a.ubicacion;
+    const hayCelular = a.equipos.some((e) => e.movil);
+    const ubic = u
+      ? `<a href="${mapa(u)}" target="_blank" rel="noopener">Ver en el mapa</a><br><span class="muted small">${u.fuente === 'manual' ? 'cargada a mano' : 'tomada del celular · revisala'} · radio ${a.radio} m</span>`
+      : `<span class="chip ${hayCelular ? 'risk' : 'warn'}">Sin ubicación</span>${hayCelular ? '' : '<br><span class="muted small">solo hace falta para celulares</span>'}`;
     const equipos = a.equipos.length ? `<div class="sa-equipos">${a.equipos.map((e) => `
       <div class="sa-equipo">
         <b>${esc(e.nombre)}</b>
+        <span class="chip ${e.movil ? 'ok' : ''}" title="${e.movil ? 'Celular: para entrar tiene que estar en el local (GPS)' : 'Computadora: entra con PIN y equipo autorizado'}">${e.movil ? 'Celular · con GPS' : 'Computadora'}</span>
         <span class="muted small">${e.ultimoIngreso ? `último ingreso ${fmtFechaHora(e.ultimoIngreso)}` : `autorizado ${fmtFechaHora(e.creado)}`}</span>
         <button class="btn-link small" type="button" data-sa="quitar" data-suc="${esc(a.sucursal)}" data-id="${esc(e.id)}" data-nombre="${esc(e.nombre)}">Quitar</button>
       </div>`).join('')}</div>` : '<span class="muted small">Ninguno: generá un código y autorizá el equipo en el local.</span>';
     const ult = a.ingresos[0];
     const intento = ult
-      ? `<span class="chip ${ult.ok ? 'ok' : 'risk'}">${ult.ok ? 'Ingresó' : 'Rechazado'}</span> <span class="muted small">${fmtFechaHora(ult.fecha)}${ult.ok ? '' : `<br>${esc(ult.motivo)}`}</span>`
+      ? `<span class="chip ${ult.ok ? 'ok' : 'risk'}">${ult.ok ? 'Ingresó' : 'Rechazado'}</span> <span class="muted small">${fmtFechaHora(ult.fecha)}${ult.distancia !== null && ult.distancia !== undefined ? ` · a ${fmtDistancia(ult.distancia)}` : ''}${ult.ok ? '' : `<br>${esc(ult.motivo)}`}</span>`
       : '<span class="muted small">—</span>';
     return `<tr data-sa-fila="${esc(a.sucursal)}">
       <td><b>${esc(a.sucursal)}</b>${a.activo ? '' : ' <span class="chip risk">Desactivada</span>'}${a.conPin ? '' : ' <span class="chip warn">Sin PIN</span>'}</td>
-      <td>${equipos}</td><td>${intento}</td>
+      <td>${ubic}</td><td>${equipos}</td><td>${intento}</td>
       <td class="r"><div class="actions" style="justify-content:flex-end;margin:0">
         <button class="btn btn-sm btn-primary" type="button" data-sa="codigo" data-suc="${esc(a.sucursal)}">Código para equipo</button>
+        <button class="btn btn-sm" type="button" data-sa="ubicacion" data-suc="${esc(a.sucursal)}" title="Ubicación del local: desde un celular solo se entra dentro del radio">Ubicación</button>
         <button class="btn btn-sm" type="button" data-sa="activo" data-suc="${esc(a.sucursal)}">${a.activo ? 'Desactivar' : 'Activar'}</button>
         <button class="btn btn-sm" type="button" data-sa="restablecer" data-suc="${esc(a.sucursal)}" title="Borra el PIN y los equipos autorizados">Restablecer</button>
         <button class="btn btn-sm btn-danger" type="button" data-sa="eliminar" data-suc="${esc(a.sucursal)}" title="Borra el acceso de la sucursal; el historial de ventas no se toca">Eliminar</button>
@@ -180,12 +189,24 @@ export async function generarCodigo(sucursal) {
     const el = $('sa-msg');
     el.className = 'alert form-msg alert-ok';
     el.innerHTML = `Código para autorizar un equipo de <b>${esc(sucursal)}</b>: <div class="sa-codigo">${r.codigo.replace(/(\d{4})(\d{4})/, '$1 $2')}</div>
-      Vale por ${r.minutos} minutos y se usa una sola vez. En el local, abrí <b>${esc(location.origin)}/sucursal.html</b> en el equipo y cargá el código.`;
+      Vale por ${r.minutos} minutos y se usa una sola vez. En el local, abrí <b>${esc(location.origin)}/sucursal.html</b> en el equipo y cargá el código. Si es un celular, que permita la ubicación: desde el celular solo se entra en el local.`;
     el.hidden = false;
     el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   } catch (err) {
     handleError(err, $('sa-msg'));
   }
+}
+
+// Ubicación del local (solo la usan los celulares): coordenadas copiadas de Google Maps y radio en metros.
+export function editarUbicacion(a) {
+  const actual = a.ubicacion ? `${a.ubicacion.lat}, ${a.ubicacion.lng}` : '';
+  const texto = prompt(`Ubicación de ${a.sucursal}: copiala de Google Maps (clic derecho sobre el local → las coordenadas).\nEjemplo: -25.2637, -57.5759\n\nSolo se usa para los celulares: las computadoras entran sin ubicación.`, actual);
+  if (texto === null) return;
+  const m = texto.match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/);
+  if (!m) return showMsg($('sa-msg'), 'No entendí la ubicación. Tiene que ser latitud, longitud (por ejemplo -25.2637, -57.5759).', false);
+  const radio = prompt('Radio permitido alrededor del local, en metros (50 a 5.000):', String(a.radio || RADIO_DEFECTO));
+  if (radio === null) return;
+  accionAcceso({ tipo: 'ubicacion', sucursal: a.sucursal, lat: Number(m[1]), lng: Number(m[2]), radio: Number(radio) });
 }
 
 export async function guardarHistorialSucursales() {

@@ -3,8 +3,9 @@
 // POST { tipo: 'pin', sucursal, pin }                → crea el acceso o cambia el PIN (cierra las sesiones abiertas)
 // POST { tipo: 'codigo', sucursal }                  → código de 8 dígitos, 30 minutos, para autorizar un equipo
 // POST { tipo: 'equipo', sucursal, id, quitar: true } → quita el equipo (ya no puede ingresar)
+// POST { tipo: 'ubicacion', sucursal, lat, lng, radio } → ubicación y radio del local (la usan solo los celulares)
 // POST { tipo: 'activo', sucursal, activo }
-// POST { tipo: 'restablecer', sucursal }              → sin PIN, sin equipos ni intentos
+// POST { tipo: 'restablecer', sucursal }              → sin PIN, sin equipos ni intentos (mantiene la ubicación)
 // POST { tipo: 'eliminar', sucursal }                 → borra el acceso (el historial de ventas no se toca)
 // POST { tipo: 'historial', registros: { 'AAAA-MM': { SUCURSAL: monto } } } → ventas mensuales de meses anteriores
 import { handler, json, readBody, requireUser, HttpError, hashPin } from '../lib/auth.mjs';
@@ -12,6 +13,7 @@ import { getJSON, setJSON } from '../lib/store.mjs';
 import { listarAccesos, getAcceso, setAcceso, borrarAcceso, anularCodigos, accesoPublico, nuevoCodigo } from '../lib/sucursal-acceso.mjs';
 import { normalizarSucursal } from '../../public/js/sucursales.js';
 import { hoyAsuncion } from '../../public/js/calc.js';
+import { leerPosicion, RADIO_DEFECTO } from '../../public/js/portal-sucursal.js';
 
 const MES_RE = /^\d{4}-\d{2}$/;
 const CODIGO_MIN = 30;
@@ -87,6 +89,17 @@ export default handler(async (req) => {
     actual.equipos = actual.equipos.filter((e) => e.id !== body.id);
     await setAcceso(sucursal, actual);
     return json({ acceso: accesoPublico(actual), mensaje: `Se quitó el equipo "${equipo.nombre}" de ${sucursal}.` });
+  }
+
+  if (body.tipo === 'ubicacion') {
+    const pos = leerPosicion(body);
+    if (!pos) throw new HttpError(400, 'La ubicación no es válida. Copiala de Google Maps (por ejemplo -25.2637, -57.5759).');
+    const radio = Math.round(Number(body.radio) || RADIO_DEFECTO);
+    if (radio < 50 || radio > 5000) throw new HttpError(400, 'El radio tiene que estar entre 50 y 5.000 metros.');
+    actual.ubicacion = { lat: pos.lat, lng: pos.lng, precision: null, fuente: 'manual', fecha: ahora, por: user.nombre };
+    actual.radio = radio;
+    await setAcceso(sucursal, actual);
+    return json({ acceso: accesoPublico(actual), mensaje: `Se guardó la ubicación de ${sucursal} (radio ${radio} m). Los celulares solo entran dentro de ese radio.` });
   }
 
   if (body.tipo === 'restablecer') {

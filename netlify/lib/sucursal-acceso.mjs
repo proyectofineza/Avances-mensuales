@@ -1,8 +1,9 @@
-// Acceso de cada sucursal a su portal: PIN de la sucursal + equipo autorizado (sin ubicación).
-//   suc-acceso/<SUCURSAL>  → { sucursal, activo, pinHash, pinSalt, pinVer, equipos, ingresos, ... }
-//     equipos:   [{ id, nombre, creado, por, ultimoIngreso }]
-//     ingresos:  últimos intentos [{ fecha, equipo, ok, motivo }]
-//   Accesos viejos pueden tener ubicacion/radio y datos de GPS en los equipos: ya no se usan.
+// Acceso de cada sucursal a su portal: PIN de la sucursal + equipo autorizado; desde un celular, además, GPS en el local.
+//   suc-acceso/<SUCURSAL>  → { sucursal, activo, pinHash, pinSalt, pinVer, radio, ubicacion, equipos, ingresos, ... }
+//     ubicacion: { lat, lng, precision, fuente: 'equipo' | 'manual', fecha }   (la usan solo los celulares)
+//     equipos:   [{ id, nombre, creado, por, movil, ultimoIngreso }]          movil: se autorizó desde un teléfono
+//     ingresos:  últimos intentos [{ fecha, equipo, ok, motivo, distancia }]
+//   Accesos viejos pueden tener datos de GPS en los equipos (exigeGps…): ya no se usan.
 //   suc-codigo/<CÓDIGO>    → { sucursal, exp, por }   código de un solo uso para autorizar un equipo
 //   suc-mensual            → { 'AAAA-MM': { SUCURSAL: monto } } totales de lo cargado en el portal
 //   suc-historia           → { 'AAAA-MM': { SUCURSAL: monto } } planilla de meses anteriores (manda)
@@ -11,7 +12,7 @@
 import crypto from 'node:crypto';
 import { getJSON, setJSON, deleteKey, store } from './store.mjs';
 import { crearToken, leerToken, leerCookie, HttpError } from './auth.mjs';
-import { totalesPorSucursal } from '../../public/js/portal-sucursal.js';
+import { totalesPorSucursal, RADIO_DEFECTO } from '../../public/js/portal-sucursal.js';
 
 const C_SESION = 'pav_suc';
 const C_EQUIPO = 'pav_equipo';
@@ -74,8 +75,10 @@ export function registrarIntento(acceso, intento) {
 export function accesoPublico(a) {
   return {
     sucursal: a.sucursal, activo: a.activo, conPin: Boolean(a.pinHash),
-    equipos: (a.equipos || []).map(({ id, nombre, creado, por, ultimoIngreso }) => ({ id, nombre, creado, por, ultimoIngreso: ultimoIngreso || null })),
-    ingresos: (a.ingresos || []).slice(0, 15).map(({ fecha, equipo, ok, motivo }) => ({ fecha, equipo, ok, motivo })),
+    ubicacion: a.ubicacion ? { lat: a.ubicacion.lat, lng: a.ubicacion.lng, fuente: a.ubicacion.fuente, fecha: a.ubicacion.fecha } : null,
+    radio: a.radio || RADIO_DEFECTO,
+    equipos: (a.equipos || []).map(({ id, nombre, creado, por, ultimoIngreso, movil }) => ({ id, nombre, creado, por, ultimoIngreso: ultimoIngreso || null, movil: Boolean(movil) })),
+    ingresos: (a.ingresos || []).slice(0, 15).map(({ fecha, equipo, ok, motivo, distancia }) => ({ fecha, equipo, ok, motivo, distancia: distancia ?? null })),
     bloqueadoHasta: a.bloqueadoHasta || null,
   };
 }

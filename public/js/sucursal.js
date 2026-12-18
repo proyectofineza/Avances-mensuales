@@ -1,8 +1,25 @@
-// Portal de cada sucursal: autorización del equipo, ingreso con PIN y la vista
+// Portal de cada sucursal: autorización del equipo, ingreso con PIN (y GPS si es un celular) y la vista
 // de su venta, objetivo, puesto e historial. El servidor solo devuelve datos de esta sucursal.
 import { api } from './api.js';
 import { fmtMiles, fmtPct, fmtVar, fmtFecha, fmtFechaHora, nombreMes, estado, MESES } from './calc.js';
 import { cargarTickets, prepararTickets, abiertosDe, novedadesDe } from './sucursal-tickets.js';
+import { uaEsCelular } from './portal-sucursal.js';
+
+// ¿Este equipo es un teléfono? Navegador de celular, o pantalla táctil chica (también con "versión de escritorio").
+const ES_CELULAR = uaEsCelular(navigator.userAgent, navigator.userAgentData?.mobile ? '?1' : '')
+  || (window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600);
+
+// Ubicación del celular (null si no hay o no se permite).
+function ubicacion() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, precision: p.coords.accuracy }),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  });
+}
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -33,11 +50,15 @@ async function iniciar() {
   $('ps-autorizar').hidden = Boolean(estadoAcceso.equipo);
   $('ps-login').hidden = !estadoAcceso.equipo;
   if (estadoAcceso.equipo) {
+    pideUbicacion = Boolean(estadoAcceso.equipo.movil) || ES_CELULAR;
     $('ps-login-titulo').textContent = estadoAcceso.equipo.sucursal;
-    $('ps-login-sub').textContent = 'Ingresá el PIN de la sucursal.';
+    $('ps-login-sub').textContent = pideUbicacion
+      ? 'Ingresá el PIN de la sucursal. Desde el celular se pide la ubicación: solo se puede ingresar en el local.'
+      : 'Ingresá el PIN de la sucursal.';
     $('ps-pin').focus();
   } else $('ps-codigo').focus();
 }
+let pideUbicacion = false;
 
 soloDigitos($('ps-codigo'));
 soloDigitos($('ps-pin'));
@@ -50,9 +71,12 @@ $('ps-autorizar').addEventListener('submit', async (e) => {
   error($('ps-aut-error'), '');
   const btn = $('ps-aut-btn');
   btn.disabled = true;
-  btn.textContent = 'Autorizando…';
   try {
-    await api('POST', 'suc/autorizar', { codigo, nombre });
+    // En el celular se toma la ubicación: si la sucursal no la tiene, queda la del local.
+    let pos = null;
+    if (ES_CELULAR) { btn.textContent = 'Tomando la ubicación…'; pos = await ubicacion(); }
+    btn.textContent = 'Autorizando…';
+    await api('POST', 'suc/autorizar', { codigo, nombre, movil: ES_CELULAR, pos });
     await iniciar();
   } catch (err) {
     error($('ps-aut-error'), err.message);
@@ -69,9 +93,11 @@ $('ps-login').addEventListener('submit', async (e) => {
   error($('ps-login-error'), '');
   const btn = $('ps-login-btn');
   btn.disabled = true;
-  btn.textContent = 'Ingresando…';
   try {
-    await api('POST', 'suc/ingresar', { pin });
+    let pos = null;
+    if (pideUbicacion) { btn.textContent = 'Verificando la ubicación…'; pos = await ubicacion(); }
+    btn.textContent = 'Ingresando…';
+    await api('POST', 'suc/ingresar', { pin, movil: ES_CELULAR, pos });
     $('ps-pin').value = '';
     await abrirPortal();
   } catch (err) {
@@ -101,7 +127,7 @@ function mostrarSeccion(s) {
   });
   $('ps-contenido').hidden = s !== 'ventas';
   $('ps-tickets').hidden = s !== 'asistencia';
-  $('ps-mes').style.visibility = s === 'ventas' ? '' : 'hidden';
+  $('ps-mes').hidden = s !== 'ventas'; // oculto del todo: así "Salir" no queda flotando en el celular
   if (s === 'asistencia') cargarTickets($('ps-tickets'), { ver: VER ? verSuc : '' }).then(pintarBadge).catch(() => {});
 }
 function pintarBadge() {
