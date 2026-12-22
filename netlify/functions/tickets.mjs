@@ -9,7 +9,8 @@
 //   POST /api/tickets/gestionar { sucursal, id, estado?, prioridad?, area?, asignar?, texto?, fotos? }
 //   PUT  /api/tickets/config   { areas, plazos }   (admin)
 //   PUT  /api/tickets/marcas   { marcas }          (solo admin)
-// Usuarios internos: el admin ve todo; el moderador de tickets, solo sus áreas ('*' = todas).
+// Usuarios internos: el admin ve todo; el moderador de tickets, solo sus áreas ('*' = todas); el de solo
+// lectura ve todo pero no cambia nada.
 // Las dos:
 //   GET  /api/tickets/foto?suc=&id=&f=         → la imagen
 import { handler, json, readBody, requireUser, HttpError } from '../lib/auth.mjs';
@@ -21,11 +22,12 @@ import {
 import { teamsConfigurado, enviarTarjeta, tarjetaTicket } from '../lib/teams.mjs';
 import {
   validarNuevo, textoComentario, nombreCorto, formatoNumero, ESTADO, PRIORIDAD, puedeReabrir, puedeVer, veTodo, resumenTickets,
-  ordenarTickets, estaAbierto, areasDe, editaMarcas,
+  ordenarTickets, estaAbierto, areasDe, editaMarcas, gestionaTickets,
 } from '../../public/js/tickets.js';
 import { hoyAsuncion } from '../../public/js/calc.js';
 
-const ROLES_TICKETS = ['admin', 'moderador'];
+const ROLES_TICKETS = ['admin', 'moderador']; // los que los gestionan
+const ROLES_VEN = [...ROLES_TICKETS, 'lectura']; // los que los ven
 
 const ahoraIso = () => new Date().toISOString();
 
@@ -35,8 +37,9 @@ async function sucursalDe(req) {
 }
 
 // Usuario del portal interno que trabaja con tickets: admin, o moderador con al menos un área.
-async function requireResponsable(req) {
-  const user = await requireUser(req, ROLES_TICKETS);
+// Con soloVer entra también el usuario de solo lectura.
+async function requireResponsable(req, soloVer = false) {
+  const user = await requireUser(req, soloVer ? ROLES_VEN : ROLES_TICKETS);
   if (!veTodo(user) && !areasDe(user).length) throw new HttpError(403, 'No tenés áreas de tickets asignadas. Pedíselo al administrador.');
   return user;
 }
@@ -130,7 +133,7 @@ export default handler(async (req, context) => {
     const f = String(url.searchParams.get('f') || '');
     const mia = await sucursalDe(req);
     if (mia !== suc) {
-      const user = await requireUser(req, ROLES_TICKETS);
+      const user = await requireUser(req, ROLES_VEN);
       const t = (await ticketsDe(suc)).find((x) => x.id === id);
       if (!t || !puedeVer(user, t)) throw new HttpError(404, 'No se encontró la foto.');
     }
@@ -146,7 +149,7 @@ export default handler(async (req, context) => {
 
   // ---------- Portal interno ----------
   if (req.method === 'GET' && accion === 'lista') {
-    const user = await requireResponsable(req);
+    const user = await requireResponsable(req, true);
     const [config, todos, users] = await Promise.all([leerConfig(), todosLosTickets(), getUsers()]);
     const visibles = todos.filter((t) => puedeVer(user, t));
     const responsables = users.filter((u) => u.activo && !u.pendiente && (u.rol === 'admin' || areasDe(u).length))
@@ -156,7 +159,7 @@ export default handler(async (req, context) => {
       config,
       tickets: ordenarTickets(visibles, config.plazos),
       resumen: resumenTickets(visibles, config),
-      yo: { ci: user.ci, nombre: user.nombre, areas: areasDe(user), veTodo: veTodo(user), admin: user.rol === 'admin', editaMarcas: editaMarcas(user) },
+      yo: { ci: user.ci, nombre: user.nombre, areas: areasDe(user), veTodo: veTodo(user), admin: user.rol === 'admin', editaMarcas: editaMarcas(user), gestiona: gestionaTickets(user) },
       responsables,
     });
   }
@@ -205,7 +208,7 @@ export default handler(async (req, context) => {
       }
       if (body.asignar !== undefined && body.asignar !== null && !body.area) {
         const ci = body.asignar === 'yo' ? user.ci : String(body.asignar);
-        const u = ci ? users.find((z) => z.ci === ci && z.activo && (z.rol === 'admin' || puedeVer(z, x))) : null;
+        const u = ci ? users.find((z) => z.ci === ci && z.activo && gestionaTickets(z) && puedeVer(z, x)) : null;
         if (ci && !u) throw new HttpError(400, 'Responsable desconocido.');
         const antes = x.asignado?.nombre || '';
         x.asignado = u ? { ci: u.ci, nombre: u.nombre } : null;
@@ -226,7 +229,7 @@ export default handler(async (req, context) => {
   }
 
   if (req.method === 'GET' && accion === 'config') {
-    await requireUser(req, ROLES_TICKETS);
+    await requireUser(req, ROLES_VEN);
     return json({ config: await leerConfig() });
   }
 

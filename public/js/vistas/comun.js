@@ -3,7 +3,7 @@ import { estado, fmtPct, fmtVar } from '../calc.js';
 
 export const $ = (id) => document.getElementById(id);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const ROL_TEXTO = { admin: 'Administrador', comercial: 'Comercial', moderador: 'Moderador de tickets' };
+export const ROL_TEXTO = { admin: 'Administrador', comercial: 'Comercial', moderador: 'Moderador de tickets', lectura: 'Solo lectura' };
 export const CAL_CORTO = { 'lun-dom': 'lun a lun', 'lun-vie': 'lun a vie' };
 export const CAL_LARGO = { 'lun-dom': 'lunes a lunes', 'lun-vie': 'lunes a viernes' };
 
@@ -69,8 +69,10 @@ export function contarNumeros(raiz) {
 }
 
 export const VISTAS = ['ventas', 'usuarios', 'dashboard', 'sucursales', 'cierre', 'objetivos', 'anual', 'tickets'];
-// El moderador de tickets solo ve Tickets (no las ventas); el comercial, solo las ventas.
+// El moderador de tickets solo ve Tickets (no las ventas); el comercial, solo las ventas;
+// el de solo lectura, las ventas y los tickets, sin cambiar nada.
 export const isModerador = () => state.user?.rol === 'moderador';
+export const isLectura = () => state.user?.rol === 'lectura';
 
 // El hash es #vista o #vista/pestaña (por ejemplo #sucursales/matriz), para poder compartir el enlace exacto.
 export const partesHash = () => {
@@ -80,7 +82,7 @@ export const partesHash = () => {
 
 export function currentView() {
   const h = partesHash().vista;
-  const permitidas = isAdmin() ? VISTAS : isModerador() ? ['tickets'] : ['dashboard', 'sucursales', 'cierre', 'anual'];
+  const permitidas = isAdmin() ? VISTAS : isModerador() ? ['tickets'] : ['dashboard', 'sucursales', 'cierre', 'anual', ...(isLectura() ? ['tickets'] : [])];
   if (permitidas.includes(h)) return h;
   // Sin pantalla en la dirección: la última que se usó en este navegador.
   const ultima = leerPref('ultima-vista', '');

@@ -83,10 +83,11 @@ function readSession(req) {
 }
 
 // Verifica la sesión contra el usuario guardado (rol y estado actuales).
-// roles: lista de roles permitidos. Sin lista = los que ven las ventas (admin y comercial): el moderador de
-// tickets solo entra a lo que lo nombra (tickets y /api/me).
-export const ROLES = ['admin', 'comercial', 'moderador'];
-export async function requireUser(req, roles = ['admin', 'comercial']) {
+// roles: lista de roles permitidos. Sin lista = los que ven las ventas (admin, comercial y solo lectura): el
+// moderador de tickets solo entra a lo que lo nombra (tickets y /api/me). Por eso, todo lo que guarda algo
+// tiene que nombrar sus roles: sin lista es solo para consultar.
+export const ROLES = ['admin', 'comercial', 'moderador', 'lectura'];
+export async function requireUser(req, roles = ['admin', 'comercial', 'lectura']) {
   const { getUsers } = await import('./store.mjs');
   const session = readSession(req);
   if (!session) throw new HttpError(401, 'Sesión vencida. Ingresá de nuevo.');

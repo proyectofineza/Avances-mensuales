@@ -504,6 +504,60 @@ try {
   }
   await com.cerrar();
 
+  // ---------- Solo lectura: todos los tableros y los tickets, sin cambiar nada ----------
+  const adm = await chrome.nuevaPestana();
+  await adm.tamano(1366, 900);
+  await ingresar(adm, 'admin');
+  await adm.ir(`${servidor.url}/app.html#usuarios`);
+  await prueba(adm, 'admin · dar acceso de solo lectura', async () => {
+    await adm.eval(`document.querySelector('[data-accion="rol"][data-ci="${USUARIOS.lectura.ci}"]').click()`);
+    await adm.quieta();
+    await adm.eval(`(() => { const r = document.querySelector('#areas-tk input[name="rol"][value="lectura"]'); r.click(); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    assert.equal(await visible(adm, '#areas-tk .rol-areas'), false);
+    await adm.eval(`document.querySelector('[data-accion="guardar-rol"]').click()`);
+    await adm.quieta();
+    assert.match(await textoDe(adm, '#users-msg'), /acceso de solo lectura/);
+  });
+  await adm.cerrar();
+  const lec = await chrome.nuevaPestana();
+  await lec.tamano(1366, 900);
+  await ingresar(lec, 'lectura');
+  await lec.ir(`${servidor.url}/app.html`);
+  await lec.quieta();
+  await prueba(lec, 'solo lectura · ve los tableros y Tickets, sin Administración', async () => {
+    assert.equal(await textoDe(lec, '#user-rol').then((t) => t.toLowerCase()), 'solo lectura');
+    assert.deepEqual(await lec.eval(`[...document.querySelectorAll('#tabs .tab')].filter((t) => !t.hidden).map((t) => t.dataset.view)`), ['dashboard', 'sucursales', 'anual', 'cierre', 'tickets']);
+    await irA(lec, '#usuarios');
+    assert.equal(await lec.eval('location.hash'), '#dashboard');
+  });
+  for (const hash of ['#dashboard', '#sucursales/resumen', '#cierre', '#anual']) {
+    await prueba(lec, `solo lectura · ${hash}`, async () => {
+      await irA(lec, hash);
+      assert.equal(await lec.eval('location.hash.split("/")[0]'), hash.split('/')[0]);
+      assert.equal(await visible(lec, '#suc-admin-btn'), false);
+    });
+  }
+  await prueba(lec, 'solo lectura · abre un ticket sin poder gestionarlo', async () => {
+    await irA(lec, '#tickets');
+    assert.match(await textoDe(lec, '#tk-sub'), /solo lectura/);
+    assert.equal(await visible(lec, '#tk-config-btn'), false);
+    assert.equal(await visible(lec, '#tk-marcas-btn'), false);
+    assert.equal(await lec.eval(`!!document.querySelector('.tk-mios')`), false);
+    assert.ok(await visible(lec, '[data-tk-exportar="pdf"]'), 'puede exportar el resumen');
+    await lec.eval(`document.querySelector('[data-tk-abrir]').click()`);
+    assert.match(await textoDe(lec, '#tk-panel-body .tk-historial'), /Se cambió la fuente/);
+    assert.equal(await lec.eval(`!!document.querySelector('#tk-gestion, [data-tk-tomar]')`), false, 'no debería poder gestionar');
+    await lec.tecla('Escape');
+    assert.equal(await visible(lec, '#tk-panel'), false);
+  });
+  await prueba(lec, 'solo lectura celular · llega a Tickets desde el menú', async () => {
+    await lec.tamano(375, 812, true);
+    await irA(lec, '#tickets');
+    assert.deepEqual(await barraInferior(lec), ['Inicio', 'Sucursales', 'Cierre', 'Anual', 'Más']);
+    assert.ok(await anchoSobra(lec) <= 1, 'la página se sale de ancho');
+  });
+  await lec.cerrar();
+
   // ---------- Moderador de tickets: solo Tickets, solo su área ----------
   const mod = await chrome.nuevaPestana();
   await mod.tamano(1366, 900);

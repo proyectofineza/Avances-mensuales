@@ -118,6 +118,11 @@ const masDias = (fecha, n) => new Date(Date.parse(`${fecha}T12:00:00Z`) + n * 86
   assert.equal(T.puedeVer({ rol: 'admin' }, { area: 'plomeria' }), true);
   assert.equal(T.puedeVer({ rol: 'comercial', areas: ['*'] }, { area: 'plomeria' }), false);
   assert.equal(T.usaTickets({ rol: 'comercial' }), false);
+// Solo lectura: ve todos, no gestiona.
+assert.equal(T.usaTickets({ rol: 'lectura' }), true);
+assert.equal(T.puedeVer({ rol: 'lectura' }, { area: 'plomeria' }), true);
+assert.equal(T.gestionaTickets({ rol: 'lectura' }), false);
+assert.equal(T.editaMarcas({ rol: 'lectura' }), false);
   assert.equal(T.editaMarcas(mod(['heladeras'])), false); // solo el administrador
   assert.equal(T.editaMarcas(mod(['*'])), false);
   assert.equal(T.editaMarcas({ rol: 'admin' }), true);
@@ -316,5 +321,43 @@ assert.equal((await pu('500', { rol: 'jefe' })).status, 400);
 r = await llamar(usersApi, 'POST', 'users', { cookie: cookieUser('100'), body: { ci: '700000', nombre: 'Nuevo Moderador', pin: '1234', rol: 'moderador' } });
 assert.equal(r.data.user.rol, 'moderador');
 assert.match(r.data.mensaje, /elegir las áreas/);
+
+// Solo lectura: consulta todo (tableros y tickets) y el servidor rechaza cualquier cambio.
+r = await pu('500', { rol: 'lectura', areas: ['*'] });
+assert.deepEqual([r.status, r.data.user.rol, r.data.user.areas], [200, 'lectura', []]);
+const lectura = { cookie: cookieUser('500') };
+r = await llamar(api, 'GET', 'tickets/lista', lectura);
+assert.equal(r.status, 200);
+assert.deepEqual([r.data.yo.gestiona, r.data.yo.veTodo, r.data.yo.admin], [false, true, false]);
+const delAdmin = await llamar(api, 'GET', 'tickets/lista', { cookie: cookieUser('100') });
+assert.equal(delAdmin.data.yo.gestiona, true);
+assert.equal(r.data.tickets.length, delAdmin.data.tickets.length);
+assert.equal(delAdmin.data.responsables.some((u) => u.ci === '500'), false); // no se le asignan tickets
+const tk = r.data.tickets[0];
+const antesLec = JSON.stringify(tk);
+for (const cambio of [{ texto: 'hola' }, { estado: 'en_curso' }, { asignar: 'yo' }, { prioridad: 'baja' }]) {
+  assert.equal((await llamar(api, 'POST', 'tickets/gestionar', { ...lectura, body: { sucursal: tk.sucursal, id: tk.id, ...cambio } })).status, 403);
+}
+assert.equal((await llamar(api, 'PUT', 'tickets/config', { ...lectura, body: { areas: [] } })).status, 403);
+assert.equal((await llamar(api, 'PUT', 'tickets/marcas', { ...lectura, body: { marcas: [] } })).status, 403);
+r = await llamar(api, 'POST', 'tickets/gestionar', { cookie: cookieUser('100'), body: { sucursal: tk.sucursal, id: tk.id, asignar: '500' } });
+assert.equal(r.status, 400);
+assert.equal(JSON.stringify((await llamar(api, 'GET', 'tickets/lista', lectura)).data.tickets.find((x) => x.id === tk.id)), antesLec);
+// Todas las demás funciones que guardan algo: 403.
+for (const [archivo, metodo, ruta] of [
+  ['anual', 'POST', 'anual'], ['draft', 'GET', 'draft'], ['draft', 'PUT', 'draft'], ['informe', 'DELETE', 'informe'], ['informe', 'POST', 'informe'],
+  ['objetivos', 'GET', 'objetivos'], ['objetivos', 'POST', 'objetivos'], ['publish', 'POST', 'publish'], ['sucursal-admin', 'GET', 'suc-admin'], ['sucursal-admin', 'POST', 'suc-admin'],
+  ['sucursales-config', 'POST', 'sucursales-config'], ['sucursales', 'POST', 'sucursales'], ['sucursales', 'DELETE', 'sucursales'], ['teams', 'PUT', 'teams'], ['teams', 'POST', 'teams'],
+  ['users', 'GET', 'users'], ['users', 'POST', 'users'], ['users', 'PATCH', 'users/100'], ['users', 'DELETE', 'users/100'],
+]) {
+  const fn = (await import(`../netlify/functions/${archivo}.mjs`)).default;
+  const res = await llamar(fn, metodo, ruta, { ...lectura, ...(metodo === 'GET' || metodo === 'DELETE' ? {} : { body: {} }) });
+  assert.equal(res.status, 403, `${metodo} ${ruta} tendría que rechazarse y dio ${res.status}`);
+}
+// Y las consultas de los tableros, sí.
+for (const archivo of ['sucursales', 'anual', 'sucursales-config']) {
+  const fn = (await import(`../netlify/functions/${archivo}.mjs`)).default;
+  assert.notEqual((await llamar(fn, 'GET', archivo, lectura)).status, 403, archivo);
+}
 
 console.log('tickets: todas las pruebas pasaron');

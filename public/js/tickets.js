@@ -204,10 +204,12 @@ export function puedeReabrir(t, ahora = Date.now()) {
 
 // Quién trabaja con tickets en el portal interno: el administrador (ve todo) y el moderador de tickets,
 // que ve solo las áreas que tiene asignadas ('*' = todas, como un gerente). El comercial no ve tickets.
-export const usaTickets = (user) => user?.rol === 'admin' || user?.rol === 'moderador';
+// El de solo lectura los ve todos, pero no los gestiona ni se le pueden asignar.
+export const gestionaTickets = (user) => user?.rol === 'admin' || user?.rol === 'moderador';
+export const usaTickets = (user) => gestionaTickets(user) || user?.rol === 'lectura';
 export const areasDe = (user) => (user?.rol === 'moderador' ? user.areas || [] : []);
 export function veTodo(user) {
-  return user?.rol === 'admin' || areasDe(user).includes('*');
+  return user?.rol === 'admin' || user?.rol === 'lectura' || areasDe(user).includes('*');
 }
 export function puedeVer(user, t) {
   return veTodo(user) || areasDe(user).includes(t.area);

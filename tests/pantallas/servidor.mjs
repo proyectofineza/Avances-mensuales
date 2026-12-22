@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 register(new URL('./hooks.mjs', import.meta.url));
 
 const REPO = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
-export const USUARIOS = { admin: { ci: '1234567', pin: '1111' }, comercial: { ci: '7654321', pin: '2222' }, moderador: { ci: '3456789', pin: '4444' } };
+export const USUARIOS = { admin: { ci: '1234567', pin: '1111' }, comercial: { ci: '7654321', pin: '2222' }, moderador: { ci: '3456789', pin: '4444' }, lectura: { ci: '4567890', pin: '5555' } };
 
 const imp = (p) => import(pathToFileURL(path.join(REPO, p)).href);
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
@@ -95,6 +95,7 @@ async function sembrar() {
     await usuario(USUARIOS.admin.ci, USUARIOS.admin.pin, 'Admin Prueba', 'admin'),
     await usuario(USUARIOS.comercial.ci, USUARIOS.comercial.pin, 'Comercial Prueba', 'comercial'),
     await usuario(USUARIOS.moderador.ci, USUARIOS.moderador.pin, 'Moderador Prueba', 'comercial'),
+    await usuario(USUARIOS.lectura.ci, USUARIOS.lectura.pin, 'Lectura Prueba', 'comercial'),
     await usuario('5555555', '3333', 'Solicitud Pendiente', 'comercial', { activo: false, pendiente: true }),
   ]);
   return { mes, previo, sucursales: sucursales.map((s) => s.sucursal) };

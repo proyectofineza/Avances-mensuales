@@ -3,7 +3,7 @@
 import * as API from '../api.js';
 import {
   PRIORIDADES, ESTADOS, ESTADO, PRIORIDAD, MAX_FOTOS, MAX_TEXTO, MAX_AREAS, MAX_MARCAS, PLAZOS_INICIALES, AREA_MARCA, AREA_PERMISO, DIAS_ANTICIPACION,
-  estaAbierto, estaVencido, venceEn, duracion, usaTickets as usaTicketsRol, normalizarMarcas, limpiarMarca,
+  estaAbierto, estaVencido, venceEn, duracion, usaTickets as usaTicketsRol, gestionaTickets, normalizarMarcas, limpiarMarca,
 } from '../tickets.js';
 import { nombreArea, chipEstado, chipPrioridad, chipArea, plazoHtml, historialHtml, datosAreaHtml, hace, hayNovedad, marcarVisto, fechaCorta } from '../tickets-vista.js';
 import { selectorFotos } from '../fotos.js';
@@ -14,11 +14,12 @@ export const tkv = { datos: null, abierto: null };
 const FILTROS_INICIALES = { estado: 'abiertos', area: '', sucursal: '', prio: '', marca: '', mios: false, q: '' };
 let filtros = { ...FILTROS_INICIALES };
 
-// ¿Este usuario trabaja con tickets? (admin o moderador de tickets)
+// ¿Este usuario ve los tickets? (admin, moderador de tickets o solo lectura)
 export const usaTickets = () => usaTicketsRol(state.user);
 
 export function setupTickets() {
   try { filtros = { ...FILTROS_INICIALES, ...JSON.parse(leerPref('tk-filtros', '{}')) }; } catch { /* filtros por defecto */ }
+  if (!gestionaTickets(state.user)) filtros.mios = false; // solo lectura: no tiene tickets propios
   $('tk-recargar').addEventListener('click', () => loadTickets());
   $('tk-config-btn').addEventListener('click', () => {
     const c = $('tk-config');
@@ -66,8 +67,9 @@ export async function loadTickets() {
   pintarBadge();
   const y = tkv.datos.yo;
   $('tk-marcas-btn').hidden = !y.editaMarcas;
-  $('tk-sub').textContent = y.veTodo
-    ? 'Pedidos de asistencia que levantan las sucursales desde su portal. Ves todas las áreas.'
+  $('tk-sub').textContent = !y.gestiona
+    ? 'Pedidos de asistencia que levantan las sucursales desde su portal. Ves todas las áreas, en modo solo lectura.'
+    : y.veTodo ? 'Pedidos de asistencia que levantan las sucursales desde su portal. Ves todas las áreas.'
     : `Pedidos de asistencia de las sucursales para ${y.areas.map((a) => nombreArea(tkv.datos.config, a)).join(', ')}.`;
   render();
   if (!$('tk-config').hidden) pintarConfig();
@@ -149,7 +151,7 @@ function render() {
         <select data-tk-filtro="sucursal" aria-label="Sucursal"><option value="">Todas las sucursales</option>${sucursales.map((s) => `<option${filtros.sucursal === s ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>
         <select data-tk-filtro="prio" aria-label="Urgencia"><option value="">Toda urgencia</option>${PRIORIDADES.map((p) => `<option value="${p.id}"${filtros.prio === p.id ? ' selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>
         ${d.config.marcas.length && (d.yo.veTodo || d.yo.areas.includes(AREA_MARCA)) ? `<select data-tk-filtro="marca" aria-label="Marca de heladera"><option value="">Toda marca</option>${d.config.marcas.map((m) => `<option${filtros.marca === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select>` : ''}
-        <label class="tk-mios"><input type="checkbox" data-tk-filtro="mios"${filtros.mios ? ' checked' : ''}> Solo los míos</label>
+        ${d.yo.gestiona ? `<label class="tk-mios"><input type="checkbox" data-tk-filtro="mios"${filtros.mios ? ' checked' : ''}> Solo los míos</label>` : ''}
         <input type="search" data-tk-filtro="q" value="${esc(filtros.q)}" placeholder="Buscar número, texto o persona" aria-label="Buscar">
       </div>
       <div class="tk-exportar">
@@ -407,7 +409,7 @@ function abrirTicket(id, cambiarHash = true) {
       <div><span>Levantado</span><strong>${esc(fmtFechaHora(t.creado))}</strong></div>
     </div>
     ${datosAreaHtml(t)}
-    ${abierto && t.asignado?.ci !== yo.ci ? `<button class="btn btn-primary tk-tomar" type="button" data-tk-tomar>${t.asignado ? 'Tomarlo yo' : 'Tomarlo'}</button>` : ''}
+    ${yo.gestiona ? `${abierto && t.asignado?.ci !== yo.ci ? `<button class="btn btn-primary tk-tomar" type="button" data-tk-tomar>${t.asignado ? 'Tomarlo yo' : 'Tomarlo'}</button>` : ''}
     <form class="tk-form tk-gestion" id="tk-gestion" novalidate>
       <h3>Actualizar</h3>
       <div class="tk-fila">
@@ -434,9 +436,14 @@ function abrirTicket(id, cambiarHash = true) {
       <div class="tk-minis" data-tk-previa hidden></div>
       <div class="alert form-msg" id="tk-gestion-msg" hidden></div>
       <div class="tk-acciones"><button class="btn btn-primary" type="submit" id="tk-guardar">Guardar</button></div>
-    </form>
+    </form>` : ''}
     <h3 class="tk-h3">Historial</h3>
     ${historialHtml(t)}`;
+  $('tk-panel').hidden = false;
+  $('tk-panel-fondo').hidden = false;
+  document.body.classList.add('panel-abierto');
+  $('tk-panel-cerrar').focus();
+  if (!yo.gestiona) return; // solo lectura: datos e historial, sin formulario
   const f = $('tk-gestion');
   const msg = $('tk-gestion-msg');
   fotosPanel = selectorFotos(f.querySelector('[data-tk-foto]'), f.querySelector('[data-tk-previa]'), { max: MAX_FOTOS, yaTiene: () => t.fotos?.length || 0, alError: (m) => showMsg(msg, m, false) });
@@ -449,10 +456,6 @@ function abrirTicket(id, cambiarHash = true) {
     f.elements.asignar.disabled = f.elements.area.value !== t.area;
   });
   f.addEventListener('submit', (e) => { e.preventDefault(); guardarTicket(t, f); });
-  $('tk-panel').hidden = false;
-  $('tk-panel-fondo').hidden = false;
-  document.body.classList.add('panel-abierto');
-  $('tk-panel-cerrar').focus();
 }
 
 async function guardarTicket(t, f, extra = null) {

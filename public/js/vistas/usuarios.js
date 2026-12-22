@@ -226,6 +226,7 @@ export function renderUsers() {
           <div class="rol-ops">
             ${rolOp('comercial', 'Comercial', 've las ventas')}
             ${rolOp('admin', 'Administrador', 'todo')}
+            ${rolOp('lectura', 'Solo lectura', 've todos los tableros y todos los tickets, sin cambiar nada')}
             ${rolOp('moderador', 'Moderador de tickets', 'solo los tickets de sus áreas')}
           </div>
           <div class="rol-areas"${u.rol === 'moderador' ? '' : ' hidden'}>
@@ -246,7 +247,7 @@ export function renderUsers() {
         <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center">
           <button class="btn btn-sm" data-accion="reset" data-ci="${esc(u.ci)}">Restablecer PIN</button>
           <button class="btn btn-sm" data-accion="supervisor" data-ci="${esc(u.ci)}" title="Marcarlo como supervisor de sucursales: al entrar ve primero las suyas">Supervisor</button>
-          <button class="btn btn-sm" data-accion="rol" data-ci="${esc(u.ci)}" title="Comercial, administrador o moderador de tickets (y sus áreas)">Rol</button>
+          <button class="btn btn-sm" data-accion="rol" data-ci="${esc(u.ci)}" title="Comercial, administrador, solo lectura o moderador de tickets (y sus áreas)">Rol</button>
           ${toggle}
         </div>`;
     }
