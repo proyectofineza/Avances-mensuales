@@ -1,6 +1,6 @@
 // Vista "Dashboard": avance del mes por unidad, proyección, clima, plan día a día.
 import * as API from '../api.js';
-import { UNIDADES, IDS, DIAS_SEMANA, PESOS_MINORISTA, AJUSTE_LLUVIA, parseCorte, calcularReporte, planRestante, cumplimientoPlan, estado, proyeccionLluvia, mesAnterior, mismoMesAnioAnterior, fmtMillones, fmtMiles, fmtPct, fmtVar, fmtFecha, fmtDiaMes, fmtFechaHora, nombreMes } from '../calc.js';
+import { UNIDADES, IDS, DIAS_SEMANA, PESOS_MINORISTA, AJUSTE_LLUVIA, parseCorte, corteDe, textoCorte, calcularReporte, planRestante, cumplimientoPlan, estado, proyeccionLluvia, mesAnterior, mismoMesAnioAnterior, fmtMillones, fmtMiles, fmtPct, fmtVar, fmtFecha, fmtDiaMes, fmtFechaHora, nombreMes } from '../calc.js';
 import { resumirMes, alertasSucursales, avanceSucursales, ultimoDiaCompleto } from '../sucursales.js';
 import { resumenSupervisores } from '../reportes.js';
 import { avisoCierreHtml } from './cierre.js';
@@ -319,6 +319,8 @@ export function iconoClima(simbolo = '') {
 // Clima de lo que queda del mes y proyección de Minorista ajustada por lluvia (referencial).
 export function climaHtml(r, p) {
   const c = parseCorte(p.corte);
+  // El clima es para Minorista: arranca después de su último día cerrado.
+  c.d = corteDe(p).slice(0, 7) === p.corte.slice(0, 7) ? Number(corteDe(p).slice(8)) : 0;
   const ultimo = new Date(Date.UTC(c.y, c.m, 0)).getUTCDate();
   if (c.d >= ultimo) return '';
   const clima = state.clima || { dias: [] };
@@ -353,7 +355,7 @@ export function climaHtml(r, p) {
   const min = r.unidades.min;
   let resumen;
   if (!aj) {
-    resumen = '<p class="muted small" style="margin:12px 0 0">El ajuste por lluvia solo se calcula con días en automático.</p>';
+    resumen = `<p class="muted small" style="margin:12px 0 0">${p.dias?.modo === 'manual' ? 'El ajuste por lluvia solo se calcula con días en automático.' : 'El ajuste por lluvia necesita al menos un día cerrado de Minorista en el mes.'}</p>`;
   } else if (!aj.conPronostico) {
     resumen = `<p class="muted small" style="margin:12px 0 0">${clima.error ? 'No se pudo obtener el pronóstico del clima.' : 'Todavía no hay pronóstico para los días que quedan.'}</p>`;
   } else {
@@ -477,8 +479,11 @@ export function planHtml(r, p) {
   const c = sel === 'total' ? r.total : sel === 'bar' ? r.baratote : r.unidades[sel];
   const x = sel === 'total' ? plan.total : sel === 'bar' ? plan.baratote : plan.unidades[sel];
   const cumplimiento = cumplimientoHtml(sel);
-  if (!plan.fechas.length) return `${cab}<p class="muted" style="margin-top:12px">El corte es el último día del mes: no quedan días por vender.</p>${cumplimiento}`;
-  const diasQuedan = plan.fechas.length;
+  // El día que Minorista todavía no cerró es solo de Minorista: las demás ya lo tienen cargado.
+  const dias = sel === 'min' ? x.dias : x.dias.filter((d) => d.fecha > p.corte || d.monto > 0);
+  const soloMin = sel !== 'min' ? dias.filter((d) => d.fecha <= p.corte) : [];
+  if (!dias.length) return `${cab}<p class="muted" style="margin-top:12px">El corte es el último día del mes: no quedan días por vender.</p>${cumplimiento}`;
+  const diasQuedan = Math.max(dias.length - soloMin.length, 1);
   const necesario = x.faltante / diasQuedan;
   const resumen = `<div class="plan-resumen">
       <div><span>Llevás</span><b>${fmtMillones(x.real)}</b><small>${fmtPct(x.objetivo > 0 ? x.real / x.objetivo : 0)} de la meta de ${fmtMillones(x.objetivo)}</small></div>
@@ -487,8 +492,8 @@ export function planHtml(r, p) {
     </div>`;
   if (x.faltante <= 0) return `${cab}${resumen}${cumplimiento}`;
   const esp = new Map((p.especiales || []).map((e) => [e.fecha, e]));
-  const maxMonto = Math.max(...x.dias.map((d) => d.monto), 1);
-  const filas = x.dias.map((d) => {
+  const maxMonto = Math.max(...dias.map((d) => d.monto), 1);
+  const filas = dias.map((d) => {
     const pct = x.objetivo > 0 ? d.acumulado / x.objetivo : 0;
     const e = esp.get(d.fecha);
     const marcas = `${d.lluvia ? '<span class="plan-marca lluvia" title="Pronóstico de lluvia: a Minorista se le pide menos">lluvia</span>' : ''}${e ? `<span class="plan-marca esp" title="Fecha especial: ×${String(e.factor).replace('.', ',')}${e.nota ? ` · ${esc(e.nota)}` : ''}">${e.nota ? esc(e.nota) : `×${String(e.factor).replace('.', ',')}`}</span>` : ''}`;
@@ -514,7 +519,7 @@ export function planHtml(r, p) {
       <thead><tr><th>Día</th><th class="r" title="Parte de lo que falta que corresponde a ese día">Peso</th><th class="r">Vender</th><th class="r">Acumulado</th><th class="r">% de la meta</th></tr></thead>
       <tbody>${filas}</tbody>
     </table></div>
-    <p class="nota">${reparto}${notaClima}${notaEsp}${sobra} Si un día se vende menos de lo indicado, lo que falta se reparte entre los días siguientes en la próxima publicación.</p>
+    <p class="nota">${reparto}${soloMin.length ? ` El ${soloMin.map((d) => Number(d.fecha.slice(8))).join(' y el ')} figura solo Minorista, que se carga a día cerrado.` : ''}${notaClima}${notaEsp}${sobra} Si un día se vende menos de lo indicado, lo que falta se reparte entre los días siguientes en la próxima publicación.</p>
     ${cumplimiento}`;
 }
 
@@ -590,7 +595,7 @@ export function renderDashboard() {
   el.innerHTML = `
     <div class="dash-head">
       <h1>Avance de ventas · ${nombreMes(p.corte)}</h1>
-      <p class="muted">Corte al ${fmtFecha(p.corte)} · Publicado ${fmtFechaHora(p.publicadoEn)} por ${esc(p.por)}${r.manual ? ' · Días cargados a mano' : ''}</p>
+      <p class="muted">Corte al ${textoCorte(p)} · Publicado ${fmtFechaHora(p.publicadoEn)} por ${esc(p.por)}${r.manual ? ' · Días cargados a mano' : ''}</p>
     </div>
 
     ${avisoCierreHtml(p)}

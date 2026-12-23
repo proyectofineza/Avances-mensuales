@@ -105,7 +105,7 @@ export default handler(async (req, context) => {
   } else {
     const g = await consolidado();
     const { c } = g;
-    base = { esquema: c.esquema, version: g.version, generado: g.generado, publicado_en: c.publicado_en, corte_empresa: c.corte_empresa, corte_sucursales: c.corte_sucursales, moneda: 'PYG', ...(g.desactualizado ? { desactualizado: true } : {}) };
+    base = { esquema: c.esquema, version: g.version, generado: g.generado, publicado_en: c.publicado_en, corte_empresa: c.corte_empresa, corte_minorista: c.corte_minorista, corte_sucursales: c.corte_sucursales, moneda: 'PYG', ...(g.desactualizado ? { desactualizado: true } : {}) };
     const extra = {};
     // El detalle diario se lee solo cuando se pide (un mes).
     if ((recurso === 'historico' && q.detalle === 'diario') || (recurso === 'sucursal' && q.diario !== 'no')) {

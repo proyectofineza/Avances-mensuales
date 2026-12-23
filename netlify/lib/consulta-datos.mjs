@@ -6,7 +6,7 @@
 import { HttpError } from './auth.mjs';
 import { conComparativa } from './meses.mjs';
 import {
-  UNIDADES, IDS, PESOS_MINORISTA, calcularReporte, esUltimoDiaDelMes, fmtFecha, estado, mapaEspeciales, normalizarFeriados, parseCorte, sumaFijos, fraccionPonderada,
+  UNIDADES, IDS, PESOS_MINORISTA, calcularReporte, corteDe, mesCompleto, fmtFecha, estado, mapaEspeciales, normalizarFeriados, parseCorte, sumaFijos, fraccionPonderada,
 } from '../../public/js/calc.js';
 import { NO_MINORISTA, normalizarSucursal, resumirMes, ultimoDiaCompleto, avanceSucursales, alertasSucursales, bajoLaLupa, zonaSugerida } from '../../public/js/sucursales.js';
 import { mesPrevio, mesAnioAnterior, SIN_SUPERVISOR } from '../../public/js/reportes.js';
@@ -14,7 +14,7 @@ import { VISTAS_UNIDAD, valorUnidad, resumenAnual, metaAnual } from '../../publi
 import { consultaAnalisis, tendencia } from './consulta-analisis.mjs';
 import { PRIORIDADES, ESTADOS, estaAbierto, estaVencido } from '../../public/js/tickets.js';
 
-export const ESQUEMA = 3;
+export const ESQUEMA = 4;
 const SIN_CIUDAD = 'SIN CIUDAD';
 const DIAS_SIN_CARGA_MAX = 3; // con más días sin cargar, un mes pasado no se toma como cierre (hasta 3 pueden ser feriados)
 const MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -72,8 +72,9 @@ export function revisarDias(rep, history, reglas) {
   for (const u of UNIDADES) {
     const real = Number(rep.real?.[u.id]) || 0;
     // Hasta cuándo hay ventas incorporadas: la primera publicación que ya tenía este mismo acumulado.
-    let hasta = real > 0 ? rep.corte : null;
-    if (!u.referencial && hasta) for (const h of previos) { if ((Number(h.real?.[u.id]) || 0) !== real) break; hasta = h.corte; }
+    const corte = corteDe(rep, u.id);
+    let hasta = real > 0 ? corte : null;
+    if (!u.referencial && hasta) for (const h of previos) { if ((Number(h.real?.[u.id]) || 0) !== real) break; hasta = corteDe(h, u.id); }
     const cerrado = (f) => especiales.get(f) === 0 || (u.calendario === 'lun-vie' && feriados.includes(f)) || reglas.cierres.some((c) => c.fecha === f && c.unidades.includes(u.id));
     const opera = (f) => {
       const wd = new Date(`${f}T12:00:00Z`).getUTCDay();
@@ -81,17 +82,18 @@ export function revisarDias(rep, history, reglas) {
     };
     const fechas = Array.from({ length: diasDe(mes) }, (_, i) => `${mes}-${String(i + 1).padStart(2, '0')}`).filter(opera);
     // El día publicado mientras Fineglass todavía atendía (o el mismo día, en el resto) no está completo.
-    const mismoDia = pub && pub.fecha === rep.corte;
+    // Con Minorista a día cerrado, las demás se cargan al día de hoy a propósito: ese día cuenta.
+    const mismoDia = pub && pub.fecha === corte && corteDe(rep) === rep.corte;
     const enCurso = mismoDia && (u.id !== 'fgl' || pub.hora < reglas.fgl.hasta);
-    const operados = fechas.filter((f) => hasta && f <= hasta && !(enCurso && f === rep.corte)).length;
+    const operados = fechas.filter((f) => hasta && f <= hasta && !(enCurso && f === corte)).length;
     const c = r.unidades[u.id];
     unidades[u.id] = { ventas_incorporadas_hasta: hasta, dias_operados_portal: c.diasOperados, dias_mes_portal: c.diasMes, dias_operados_reglas: operados, dias_mes_reglas: fechas.length };
     if (u.referencial) continue;
     if (c.diasOperados !== operados || c.diasMes !== fechas.length) {
       const motivos = [];
       if (r.manual) motivos.push('los días están cargados a mano');
-      if (enCurso && fechas.includes(rep.corte)) motivos.push(u.id === 'fgl' ? `se publicó antes de las ${reglas.fgl.hasta} del mismo día` : 'se publicó el mismo día del corte');
-      if (hasta && hasta < rep.corte && fechas.some((f) => f > hasta && f <= rep.corte)) motivos.push(`la venta no cambia desde el corte ${hasta}`);
+      if (enCurso && fechas.includes(corte)) motivos.push(u.id === 'fgl' ? `se publicó antes de las ${reglas.fgl.hasta} del mismo día` : 'se publicó el mismo día del corte');
+      if (hasta && hasta < corte && fechas.some((f) => f > hasta && f <= corte)) motivos.push(`la venta no cambia desde el corte ${hasta}`);
       if (Array.from({ length: diasDe(mes) }, (_, i) => `${mes}-${String(i + 1).padStart(2, '0')}`).some(cerrado)) motivos.push('hay feriados o cierres en el mes');
       alertas.push({
         tipo: 'dias_incoherentes', nivel: 'medio', unidad: u.id, sucursal_id: null,
@@ -227,7 +229,7 @@ export function construir(f) {
   if (f.published?.corte) {
     const p = conComparativa(f.published, cerradosU);
     const { corte, real, obj, dias, pesos, especiales, feriados, comp, fijos, publicadoEn } = p;
-    empresa.publicado = { corte, real, obj, dias, pesos, especiales: (especiales || []).map(({ fecha, factor }) => ({ fecha, factor })), feriados: normalizarFeriados(feriados), comp, fijos, publicadoEn };
+    empresa.publicado = { corte, corteMin: corteDe(p), real, obj, dias, pesos, especiales: (especiales || []).map(({ fecha, factor }) => ({ fecha, factor })), feriados: normalizarFeriados(feriados), comp, fijos, publicadoEn };
     const rev = revisarDias(p, f.histories?.[corte.slice(0, 7)], reglas);
     empresa.dias = rev.unidades;
     alertas.push(...rev.alertas);
@@ -236,7 +238,7 @@ export function construir(f) {
 
   const c = {
     esquema: ESQUEMA, hoy: f.hoy, mes_en_curso: mesHoy, mes_sucursales: mesRef, inicio_sucursales: inicio,
-    publicado_en: f.published?.publicadoEn || null, corte_empresa: f.published?.corte || null, corte_sucursales: mesRef ? meses[mesRef].corte : null,
+    publicado_en: f.published?.publicadoEn || null, corte_empresa: f.published?.corte || null, corte_minorista: f.published?.corte ? corteDe(f.published) : null, corte_sucursales: mesRef ? meses[mesRef].corte : null,
     reglas, meses, dia_semana, conciliacion: conciliar(f.published, resumenes[mesRef], mesRef, f.histories?.[mesRef]), empresa, sucursales, alertas: [],
   };
   c.alertas = [...alertas, ...alertasDe(c, resumenes[mesRef], f)].map((a) => {
@@ -266,7 +268,8 @@ function diaDe(res, nombre, corte) {
 // otra cambiando una cosa por vez. Las dos usan el mismo objetivo y los mismos pesos por día.
 function conciliar(pub, res, mes, publicaciones) {
   const objetivo = Number(pub?.obj?.min) || 0;
-  if (!res || !pub?.corte?.startsWith(mes) || !objetivo) return null;
+  const corte = corteDe(pub);
+  if (!res || !corte?.startsWith(mes) || !objetivo) return null;
   const r = calcularReporte(pub).unidades.min;
   const frac = (f) => fraccionPonderada(f, pub.pesos || PESOS_MINORISTA, pub.especiales || []) || 0;
   const hasta = ultimoDiaCompleto(res.dias).fecha;
@@ -275,16 +278,16 @@ function conciliar(pub, res, mes, publicaciones) {
   // Las ventas se comparan a la misma fecha. Si las sucursales están cargadas hasta antes del corte publicado, se usa lo
   // que estaba publicado a esa fecha; si no hay, las dos causas quedan juntas.
   const cargado = res.dias.at(-1).fecha;
-  const atrasada = cargado < pub.corte;
-  const enEsaFecha = atrasada ? (publicaciones || []).find((h) => h.corte === hasta) : null;
-  const inicio = r.proyeccionPct, ponderada = proy(r.real, pub.corte), fin = proy(suma(hasta), hasta);
-  const medio = !atrasada ? proy(suma(pub.corte), pub.corte) : enEsaFecha ? proy(Number(enEsaFecha.real?.min) || 0, hasta) : null;
+  const atrasada = cargado < corte;
+  const enEsaFecha = atrasada ? (publicaciones || []).find((h) => corteDe(h) === hasta) : null;
+  const inicio = r.proyeccionPct, ponderada = proy(r.real, corte), fin = proy(suma(hasta), hasta);
+  const medio = !atrasada ? proy(suma(corte), corte) : enEsaFecha ? proy(Number(enEsaFecha.real?.min) || 0, hasta) : null;
   const causa = (de, a, que) => ({ causa: que, puntos: Math.round((a - de) * 10000) / 100 });
-  const textoFecha = `Fecha de corte distinta: ${pub.corte} en el Dashboard y ${hasta} en Sucursales`, textoVenta = (f) => `Venta distinta a la misma fecha (${f}): lo publicado contra la suma de sucursales`;
+  const textoFecha = `Fecha de corte distinta: ${corte} en el Dashboard y ${hasta} en Sucursales`, textoVenta = (f) => `Venta distinta a la misma fecha (${f}): lo publicado contra la suma de sucursales`;
   const resto = medio === null ? [causa(ponderada, fin, `${textoFecha}. Puede incluir también ventas distintas: no hay una publicación con ese corte para separarlo`)]
-    : atrasada ? [causa(ponderada, medio, textoFecha), causa(medio, fin, textoVenta(hasta))] : [causa(ponderada, medio, textoVenta(pub.corte)), causa(medio, fin, textoFecha)];
+    : atrasada ? [causa(ponderada, medio, textoFecha), causa(medio, fin, textoVenta(hasta))] : [causa(ponderada, medio, textoVenta(corte)), causa(medio, fin, textoFecha)];
   return {
-    mes, objetivo, dashboard: { corte: pub.corte, venta: r.real, proyeccion_pct: pct(inicio) }, sucursales: { corte: hasta, venta: suma(hasta), proyeccion_pct: pct(fin) }, diferencia_puntos: Math.round((fin - inicio) * 10000) / 100,
+    mes, objetivo, dashboard: { corte, venta: r.real, proyeccion_pct: pct(inicio) }, sucursales: { corte: hasta, venta: suma(hasta), proyeccion_pct: pct(fin) }, diferencia_puntos: Math.round((fin - inicio) * 10000) / 100,
     causas: [causa(inicio, ponderada, 'Días cargados a mano en Cargar ventas (el Dashboard proyecta con esos días y no con el peso de cada día)'), ...resto],
   };
 }
@@ -318,10 +321,11 @@ function alertasDe(c, res, f) {
     lupa.proyectanBajo.forEach((s) => out.push({ tipo: 'bajo_piso', nivel: 'medio', sucursal: s.sucursal, detalle: `${info.estado === 'cerrado' ? 'Cerró' : 'Proyecta cerrar'} ${mes} en ${gs(s.proyeccion)}, por debajo del piso de ${gs(lupa.piso)}.` }));
     if (info.dia_incompleto) out.push({ tipo: 'dia_incompleto', nivel: 'medio', detalle: `El ${info.dia_incompleto} parece cargado a medias${info.estado === 'cerrado' ? '' : `: la proyección usa hasta el ${ultimoDiaCompleto(res.dias).fecha}`}.` });
     // Minorista publicado contra la suma de sucursales al mismo corte.
-    if (pub && info.ultimo_dia_cargado >= pub.corte) {
-      const suma = res.dias.filter((d) => d.fecha <= pub.corte).reduce((t, d) => t + d.monto, 0);
+    const corteM = corteDe(pub);
+    if (corteM?.startsWith(mes) && info.ultimo_dia_cargado >= corteM) {
+      const suma = res.dias.filter((d) => d.fecha <= corteM).reduce((t, d) => t + d.monto, 0);
       const real = Number(pub.real?.min) || 0;
-      if (real > 0 && Math.abs(suma / real - 1) > 0.01) out.push({ tipo: 'minorista_no_coincide', nivel: 'medio', unidad: 'min', detalle: `Al ${pub.corte}, Minorista publicado es ${gs(real)} y la suma de sucursales da ${gs(suma)}.` });
+      if (real > 0 && Math.abs(suma / real - 1) > 0.01) out.push({ tipo: 'minorista_no_coincide', nivel: 'medio', unidad: 'min', detalle: `Al ${corteM}, Minorista publicado es ${gs(real)} y la suma de sucursales da ${gs(suma)}.` });
     }
   }
   for (const [m, x] of Object.entries(c.meses)) if (x.dias_sin_carga > 0 && Object.values(c.sucursales).some((s) => s.ventas[m] !== undefined) && x.fuente === 'diario') out.push({ tipo: 'dias_sin_cargar', nivel: x.estado === 'cerrado' ? 'bajo' : 'medio', detalle: `En ${m} hay ${x.dias_sin_carga} días sin ventas cargadas${x.estado === 'cerrado' ? '' : ': no se toma como cierre'}.` });
@@ -667,13 +671,13 @@ function unidadDe(q) {
 const enCursoDe = (e) => {
   if (!e.publicado || e.cerrados[e.publicado.corte.slice(0, 7)]) return null;
   const r = calcularReporte(e.publicado);
-  return { mes: e.publicado.corte.slice(0, 7), corte: e.publicado.corte, r, real: e.publicado.real, proyeccion: Object.fromEntries(IDS.map((id) => [id, Math.round(r.unidades[id].proyeccion)])) };
+  return { mes: e.publicado.corte.slice(0, 7), corte: e.publicado.corte, corteMin: r.corteMin, r, real: e.publicado.real, proyeccion: Object.fromEntries(IDS.map((id) => [id, Math.round(r.unidades[id].proyeccion)])) };
 };
 
 // Una unidad (o Baratote / Total) en un mes. Sin ingresos fijos: van aparte.
 function filaUnidad(e, curso, m, u) {
   const esCurso = curso?.mes === m;
-  const completoCurso = esCurso && m < e.mes_en_curso && esUltimoDiaDelMes(curso.corte); // el mes en curso nunca es un cierre
+  const completoCurso = esCurso && m < e.mes_en_curso && mesCompleto(curso); // el mes en curso nunca es un cierre
   const est = esCurso ? (completoCurso ? 'cerrado' : 'en_curso') : e.cerrados[m] ? (e.fuentes[m] === 'parcial' ? 'parcial' : 'cerrado') : 'sin_datos';
   const venta = valorUnidad(esCurso ? curso.real : e.cerrados[m], u);
   const proyeccion = est === 'en_curso' ? valorUnidad(curso.proyeccion, u) : null;
@@ -684,7 +688,7 @@ function filaUnidad(e, curso, m, u) {
   const comp = (x, k) => (e.fuentes[x] === 'parcial' ? null : valorUnidad(e.publicado.comp?.[k], u) || null);
   const aa = esCurso ? comp(mesAnioAnterior(m), 'aa') : ref(mesAnioAnterior(m)), ma = esCurso ? comp(mesPrevio(m), 'ant') : ref(mesPrevio(m));
   return {
-    mes: m, unidad: u, nombre: NOMBRE_U[u], estado_mes: est === 'en_curso' && m < e.mes_en_curso ? 'parcial' : est, corte: esCurso ? curso.corte : null, venta, tipo_venta: venta === null ? null : est === 'cerrado' ? 'cierre' : 'parcial',
+    mes: m, unidad: u, nombre: NOMBRE_U[u], estado_mes: est === 'en_curso' && m < e.mes_en_curso ? 'parcial' : est, corte: esCurso ? corteDe(curso, u) : null, venta, tipo_venta: venta === null ? null : est === 'cerrado' ? 'cierre' : 'parcial',
     objetivo, avance_pct: objetivo && venta !== null ? pct(venta / objetivo) : null, proyeccion,
     proyeccion_pct: proyeccion !== null && objetivo ? pct(proyeccion / objetivo) : null, brecha: objetivo && valor !== null && est !== 'parcial' ? valor - objetivo : null,
     base_comparacion: est === 'parcial' || valor === null ? null : proyeccion !== null ? 'proyeccion' : 'cierre',
@@ -700,10 +704,10 @@ function actualEmpresa(c) {
   const r = calcularReporte(e.publicado);
   const esParcial = (f) => e.fuentes[f(r.corte.slice(0, 7))] === 'parcial'; // un mes parcial no sirve para comparar
   const mes = r.corte.slice(0, 7);
-  const est = mes >= e.mes_en_curso ? 'en_curso' : esUltimoDiaDelMes(r.corte) ? 'cerrado' : 'parcial';
+  const est = mes >= e.mes_en_curso ? 'en_curso' : mesCompleto(r) ? 'cerrado' : 'parcial';
   const tipo = est === 'cerrado' ? 'cierre' : 'parcial';
   const x = (u, k) => ({
-    unidad: u, nombre: NOMBRE_U[u], venta: k.ventas ?? k.real, tipo_venta: tipo, objetivo: k.objetivo, avance_pct: pct((k.ventas ?? k.real) / (k.objetivo || NaN)),
+    unidad: u, nombre: NOMBRE_U[u], corte: corteDe(r, u), venta: k.ventas ?? k.real, tipo_venta: tipo, objetivo: k.objetivo, avance_pct: pct((k.ventas ?? k.real) / (k.objetivo || NaN)),
     proyeccion: entero(k.proyeccionVentas ?? k.proyeccion), proyeccion_pct: pct((k.proyeccionVentas ?? k.proyeccion) / (k.objetivo || NaN)), brecha_proyectada: entero((k.proyeccionVentas ?? k.proyeccion) - k.objetivo),
     variacion_anual_pct: esParcial(mesAnioAnterior) ? null : pct(k.varAa), variacion_mensual_pct: esParcial(mesPrevio) ? null : pct(k.varAnt), dias_operados: k.diasOperados, dias_mes: k.diasMes, dias_restantes: k.diasRestantes, venta_diaria_promedio: entero(k.promedioDia), falta_para_objetivo: Math.max(k.objetivo - (k.ventas ?? k.real), 0),
     venta_diaria_necesaria: k.diasRestantes > 0 ? entero(Math.max(k.objetivo - (k.ventas ?? k.real), 0) / k.diasRestantes) : null, referencial: u === 'fbt',
@@ -711,7 +715,7 @@ function actualEmpresa(c) {
   });
   const t = r.total;
   return {
-    mes, estado_mes: est, tipo_venta: tipo, corte: r.corte, dias_cargados_a_mano: r.manual, unidades: UNIDADES.map((u) => x(u.id, r.unidades[u.id])), baratote: x('bar', r.baratote), total_ventas: x('total', t),
+    mes, estado_mes: est, tipo_venta: tipo, corte: r.corte, corte_minorista: r.corteMin, dias_cargados_a_mano: r.manual, unidades: UNIDADES.map((u) => x(u.id, r.unidades[u.id])), baratote: x('bar', r.baratote), total_ventas: x('total', t),
     ingresos_fijos: { total: sumaFijos(r.fijos), detalle: r.fijos.map(({ nombre, monto }) => ({ nombre, monto })), nota: 'No son ventas. Ya están sumados en total_con_ingresos_fijos: no volver a sumarlos.' },
     total_con_ingresos_fijos: { monto: t.real, tipo_venta: tipo, objetivo: t.objetivo, falta_para_objetivo: t.faltante, dias_restantes: t.diasRestantes, venta_diaria_necesaria: t.diasRestantes > 0 ? entero(t.necesarioDia) : null, brecha_proyectada: entero(t.proyeccion - t.objetivo), avance_pct: pct(t.avance), proyeccion: entero(t.proyeccion), proyeccion_pct: pct(t.proyeccionPct), situacion: estado(t.proyeccionPct).texto },
   };

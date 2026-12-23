@@ -2,7 +2,7 @@
 // La planilla cargada (historia-mensual) manda; si un mes no está, el cierre del portal (cierre/AAAA-MM).
 // Un cierre que no llega al último día se marca "parcial".
 import { getJSON, store } from './store.mjs';
-import { hoyAsuncion, esUltimoDiaDelMes, IDS } from '../../public/js/calc.js';
+import { hoyAsuncion, mesCompleto, IDS } from '../../public/js/calc.js';
 
 const MES_RE = /^\d{4}-\d{2}$/;
 export const unidades = (o = {}) => Object.fromEntries(IDS.filter((id) => o[id] !== undefined && o[id] !== null).map((id) => [id, Math.round(Number(o[id]) || 0)]));
@@ -22,7 +22,7 @@ export async function mesesCerrados() {
   cierres.forEach((c, i) => {
     if (!c?.real) return;
     meses[delPortal[i]] = unidades(c.real);
-    fuentes[delPortal[i]] = esUltimoDiaDelMes(c.corte) ? 'portal' : 'parcial';
+    fuentes[delPortal[i]] = mesCompleto(c) ? 'portal' : 'parcial';
   });
   return { meses, fuentes };
 }

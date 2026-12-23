@@ -24,6 +24,21 @@ export function parseCorte(corte) {
   return { y, m: mo, d };
 }
 
+// Minorista puede ir a día cerrado: `corteMin` es hasta qué día llega su venta, y `corte` el de las demás unidades.
+// Un reporte sin ese dato (los de antes) usa el mismo corte para todas. Nunca es posterior a `corte`.
+export function corteDe(data, id = 'min') {
+  return id === 'min' && parseCorte(data?.corteMin) && data.corteMin < data.corte ? data.corteMin : data?.corte;
+}
+// Día del mes del corte hasta el que llega la unidad: 0 si todavía no cerró ningún día de ese mes.
+function diaCorte(data, id) {
+  const f = corteDe(data, id);
+  return parseCorte(f) && f.slice(0, 7) === data.corte.slice(0, 7) ? Number(f.slice(8)) : 0;
+}
+// "23/12/2026", o "23/12/2026 (Minorista al 22/12)" si va a día cerrado.
+export const textoCorte = (data) => `${fmtFecha(data.corte)}${corteDe(data) !== data.corte ? ` (Minorista al ${fmtDiaMes(corteDe(data))})` : ''}`;
+// El mes está completo cuando todas las unidades llegan a su último día.
+export const mesCompleto = (data) => esUltimoDiaDelMes(data?.corte) && corteDe(data) === data.corte;
+
 // Feriados de Fineglass: días de lunes a viernes en que no trabaja. No cuentan como operativos ni en el mes ni en lo
 // transcurrido. Las demás unidades abren igual (si venden distinto, va como fecha especial). Un reporte guardado antes
 // de que existiera la lista usa estos.
@@ -42,18 +57,22 @@ function esOperativo(y, m, d, calendario, feriados = FERIADOS_INICIALES) {
 }
 
 // Días operativos del mes: hasta el corte (inclusive) y en total.
-export function diasOperativos(corte, calendario = 'lun-dom', feriados = FERIADOS_INICIALES) {
+export function diasOperativos(corte, calendario = 'lun-dom', feriados = FERIADOS_INICIALES, hasta = null) {
   const c = parseCorte(corte);
   if (!c) return { operados: 0, mes: 0 };
+  const tope = hasta ?? c.d;
   const ultimo = new Date(Date.UTC(c.y, c.m, 0)).getUTCDate();
   let operados = 0, mes = 0;
   for (let d = 1; d <= ultimo; d++) {
     if (!esOperativo(c.y, c.m, d, calendario, feriados)) continue;
     mes++;
-    if (d <= c.d) operados++;
+    if (d <= tope) operados++;
   }
   return { operados, mes };
 }
+
+// Los días de una unidad según el calendario, hasta donde llega su venta.
+export const diasCalendario = (data, u) => diasOperativos(data.corte, u.calendario, data.feriados, parseCorte(data.corte) ? diaCorte(data, u.id) : null);
 
 // Peso de cada día de la semana en la venta de Minorista (%). Valores iniciales
 // del análisis de ventas por sucursal de octubre 2026 (sin CENTRAL).
@@ -100,15 +119,16 @@ function pesador(u, pesos = PESOS_MINORISTA, especiales = [], feriados = FERIADO
 }
 
 // Parte del mes que ya pasó (0–1) según el peso de cada día, o null si no hay corte o todo pesa 0.
-function fraccionCon(corte, peso) {
+function fraccionCon(corte, peso, hasta = null) {
   const c = parseCorte(corte);
   if (!c) return null;
+  const tope = hasta ?? c.d;
   const ultimo = new Date(Date.UTC(c.y, c.m, 0)).getUTCDate();
   let hecho = 0, total = 0;
   for (let d = 1; d <= ultimo; d++) {
     const w = peso(c.y, c.m, d);
     total += w;
-    if (d <= c.d) hecho += w;
+    if (d <= tope) hecho += w;
   }
   return total > 0 ? hecho / total : null;
 }
@@ -129,6 +149,7 @@ export const AJUSTE_LLUVIA = { umbralMm: 5, factorLluvia: 0.89, factorSeco: 1.08
 export function proyeccionLluvia(data, pronostico = [], ajuste = AJUSTE_LLUVIA) {
   const c = parseCorte(data.corte);
   if (!c || data.dias?.modo === 'manual') return null;
+  c.d = diaCorte(data, 'min');
   const pesos = data.pesos || PESOS_MINORISTA;
   const porWd = Object.fromEntries(DIAS_SEMANA.map((d) => [d.wd, Number(pesos[d.k]) || 0]));
   const porFecha = new Map(pronostico.map((p) => [p.fecha, p]));
@@ -179,10 +200,10 @@ export function diasUnidad(data, u) {
     const mes = Math.max(Number(m.mes) || 0, 0);
     if (mes > 0) return { operados: Math.min(Math.max(Number(m.curso) || 0, 0), mes), mes };
   }
-  const dias = diasOperativos(data.corte, u.calendario, data.feriados);
+  const dias = diasCalendario(data, u);
   // Minorista siempre se pondera; las demás, solo si el mes tiene fechas especiales.
   if (u.ponderado || hayEspeciales(data.corte, data.especiales)) {
-    dias.fraccion = fraccionCon(data.corte, pesador(u, data.pesos || PESOS_MINORISTA, data.especiales, data.feriados));
+    dias.fraccion = fraccionCon(data.corte, pesador(u, data.pesos || PESOS_MINORISTA, data.especiales, data.feriados), parseCorte(data.corte) ? diaCorte(data, u.id) : null);
   }
   return dias;
 }
@@ -224,6 +245,7 @@ export function calcUnidad(real, objetivo, dias) {
 //   meta:       1 = el objetivo; 0,95 o 1,05 para una meta más baja o más alta.
 //   pronostico: [{ fecha, lluvia }] para Minorista: los días con lluvia pesan AJUSTE_LLUVIA.factorLluvia
 //               y los secos factorSeco (los días sin pronóstico, como siempre).
+// Si Minorista va a día cerrado, el plan arranca en su primer día sin cerrar: ese día las demás unidades van en 0.
 // Baratote y Total suman sus unidades día por día. Devuelve null en modo manual (sin fechas).
 // { fechas, meta, unidades: { id: { real, objetivo, faltante, dias: [{ fecha, wd, monto, acumulado, lluvia? }] } },
 //   baratote, total }
@@ -233,7 +255,7 @@ export function planRestante(data, { meta = 1, pronostico = null, ajuste = AJUST
   const ultimo = new Date(Date.UTC(c.y, c.m, 0)).getUTCDate();
   const clima = new Map((pronostico || []).map((p) => [p.fecha, p]));
   const fechas = [];
-  for (let d = c.d + 1; d <= ultimo; d++) {
+  for (let d = diaCorte(data, 'min') + 1; d <= ultimo; d++) {
     fechas.push({ fecha: fechaIso(c.y, c.m, d), d, wd: new Date(Date.UTC(c.y, c.m - 1, d)).getUTCDay() });
   }
   const armar = (real, objetivo, montoDe, extra = () => ({})) => {
@@ -256,14 +278,16 @@ export function planRestante(data, { meta = 1, pronostico = null, ajuste = AJUST
     const faltante = Math.max(objetivo - real, 0);
     const base = pesador(u, data.pesos || PESOS_MINORISTA, data.especiales, data.feriados);
     const conClima = u.ponderado && clima.size;
+    const desde = diaCorte(data, u.id);
     const peso = (f) => {
+      if (f.d <= desde) return 0;
       const w = base(c.y, c.m, f.d);
       const l = conClima ? llueve(f) : null;
       return l === null ? w : w * (l ? ajuste.factorLluvia : ajuste.factorSeco);
     };
     let suma = fechas.reduce((s, f) => s + peso(f), 0);
     // Si los días que quedan pesan 0, se reparte en partes iguales entre los operativos.
-    const pesoFinal = suma > 0 ? peso : (f) => (esOperativo(c.y, c.m, f.d, u.calendario, data.feriados) ? 1 : 0);
+    const pesoFinal = suma > 0 ? peso : (f) => (f.d > desde && esOperativo(c.y, c.m, f.d, u.calendario, data.feriados) ? 1 : 0);
     if (suma <= 0) suma = fechas.reduce((s, f) => s + pesoFinal(f), 0);
     unidades[u.id] = armar(real, objetivo, (f) => (suma > 0 ? faltante * pesoFinal(f) / suma : 0),
       (f) => (conClima && llueve(f) !== null ? { lluvia: llueve(f) } : {}));
@@ -309,17 +333,17 @@ export function cumplimientoPlan(history = []) {
     if (prev.corte.slice(0, 7) !== cur.corte.slice(0, 7) || prev.dias?.modo === 'manual') continue;
     const plan = planRestante(prev);
     if (!plan) continue;
-    const enRango = (d) => d.fecha <= cur.corte;
+    const fechas = plan.fechas.filter((f) => f > prev.corte && f <= cur.corte);
     const unidades = {};
     for (const id of IDS) {
       unidades[id] = {
-        plan: plan.unidades[id].dias.filter(enRango).reduce((s, d) => s + d.monto, 0),
+        plan: plan.unidades[id].dias.filter((d) => d.fecha <= corteDe(cur, id)).reduce((s, d) => s + d.monto, 0),
         vendido: (Number(cur.real?.[id]) || 0) - (Number(prev.real?.[id]) || 0),
       };
     }
     const sumar = (ids) => ({ plan: ids.reduce((s, id) => s + unidades[id].plan, 0), vendido: ids.reduce((s, id) => s + unidades[id].vendido, 0) });
     out.push({
-      desde: plan.fechas[0], hasta: cur.corte, dias: plan.fechas.filter((f) => f <= cur.corte).length,
+      desde: fechas[0], hasta: cur.corte, dias: fechas.length,
       unidades, baratote: sumar(['may', 'min']), total: sumar(IDS),
     });
   }
@@ -330,7 +354,9 @@ export function cumplimientoPlan(history = []) {
 // Automático: ritmo ideal y días con calendario lunes a domingo.
 // Manual: días de la unidad con mayor objetivo y ritmo ideal ponderado por objetivo.
 // Con fechas especiales en el mes, el ritmo ideal es el de cada unidad ponderado por su objetivo.
-function agregado(partes, corte, manual, especiales = false) {
+// Si Minorista va a día cerrado, también, con los días de calendario de cada una.
+function agregado(partes, data, manual, especiales = false) {
+  const corte = data.corte;
   const real = partes.reduce((s, p) => s + p.real, 0);
   const objetivo = partes.reduce((s, p) => s + p.objetivo, 0);
   const proyeccion = partes.reduce((s, p) => s + p.proyeccion, 0);
@@ -343,6 +369,7 @@ function agregado(partes, corte, manual, especiales = false) {
   } else {
     ({ operados, mes } = diasOperativos(corte, 'lun-dom'));
     ritmoIdeal = mes > 0 ? operados / mes : 0;
+    if (mes > 0 && objetivo > 0 && corteDe(data) !== corte) ritmoIdeal = partes.reduce((s, p) => s + p.objetivo * diaCorte(data, p.id) / mes, 0) / objetivo;
     if (especiales && objetivo > 0) ritmoIdeal = partes.reduce((s, p) => s + p.objetivo * p.ritmoIdeal, 0) / objetivo;
   }
   const faltante = Math.max(objetivo - real, 0);
@@ -416,14 +443,14 @@ export function calcularReporte(data) {
   }
   const suma = (src, ids) => ids.reduce((s, id) => s + (Number(src[id]) || 0), 0);
   const esp = hayEspeciales(corte, data.especiales);
-  const baratote = agregado([unidades.may, unidades.min], corte, manual, esp);
+  const baratote = agregado([unidades.may, unidades.min], data, manual, esp);
   comparar(baratote, suma(ant, ['may', 'min']), suma(aa, ['may', 'min']));
-  const total = agregado(Object.values(unidades), corte, manual, esp);
+  const total = agregado(Object.values(unidades), data, manual, esp);
   // La comparativa es solo de ventas: los meses anteriores no tienen los ingresos fijos.
   comparar(total, suma(ant, IDS), suma(aa, IDS));
   const fijos = normalizarFijos(data.fijos);
   sumarFijos(total, sumaFijos(fijos));
-  return { corte, manual, especiales: esp, unidades, baratote, total, fijos };
+  return { corte, corteMin: corteDe(data), manual, especiales: esp, unidades, baratote, total, fijos };
 }
 
 // Deja un reporte con la forma esperada (montos enteros ≥ 0, días 0–31).
@@ -438,6 +465,7 @@ export function normalizarReporte(src = {}) {
   const corte = parseCorte(src.corte) ? src.corte : '';
   return {
     corte,
+    corteMin: corteDe({ corte, corteMin: src.corteMin }) || '',
     obj: montos(src.obj),
     real: montos(src.real),
     dias,

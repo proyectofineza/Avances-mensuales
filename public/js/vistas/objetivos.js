@@ -1,6 +1,6 @@
 // Vista "Objetivo sugerido" (admin).
 import * as API from '../api.js';
-import { fmtMillones, fmtMiles, fmtVar, fmtFecha, fmtFechaHora, nombreMes, hoyAsuncion, esUltimoDiaDelMes } from '../calc.js';
+import { fmtMillones, fmtMiles, fmtVar, fmtFecha, fmtFechaHora, nombreMes, hoyAsuncion, mesCompleto } from '../calc.js';
 import { NEGOCIOS, leerPlanillaObjetivos, registrosPorMes, totales, variacion, diferenciasTotales, calcularSugerido, TOPE_TENDENCIA } from '../objetivos.js';
 import { $, esc, handleError, showMsg, sumarDias, varHtml } from './comun.js';
 import { formatearInput } from './ventas.js';
@@ -244,7 +244,7 @@ export async function confirmarSugeridoUI() {
   ];
   if (mesCarga && mesCarga !== d.mes) {
     lineas.push('', `La carga de ventas pasa de ${nombreCorto(mesCarga)} a ${nombreCorto(d.mes)}, con las ventas en cero.`);
-    if (mesCarga < d.mes && !esUltimoDiaDelMes(draft.corte)) lineas.push(`Ojo: ${nombreCorto(mesCarga)} todavía no tiene el cierre cargado (último corte: ${fmtFecha(draft.corte)}). Si falta publicarlo, hacelo antes de confirmar.`);
+    if (mesCarga < d.mes && !mesCompleto(draft)) lineas.push(`Ojo: ${nombreCorto(mesCarga)} todavía no tiene el cierre cargado (último corte: ${fmtFecha(draft.corte)}). Si falta publicarlo, hacelo antes de confirmar.`);
   }
   lineas.push('', 'La comparativa (mes anterior y año anterior) se completa con los datos de esta tabla.', '', '¿Confirmar?');
   if (!confirm(lineas.join('\n'))) return;

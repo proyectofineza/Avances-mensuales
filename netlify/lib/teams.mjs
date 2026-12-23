@@ -1,6 +1,6 @@
 // Aviso a un canal de Teams (Workflows → "solicitud de webhook") con una Adaptive Card.
 import {
-  calcularReporte, mesAnterior, mismoMesAnioAnterior, fmtFecha, fmtFechaHora, fmtPct, fmtVar, nombreMes, esUltimoDiaDelMes,
+  calcularReporte, mesAnterior, mismoMesAnioAnterior, fmtFecha, fmtFechaHora, fmtPct, fmtVar, nombreMes, mesCompleto, textoCorte,
   planRestante, cumplimientoPlan,
 } from '../../public/js/calc.js';
 
@@ -23,7 +23,7 @@ const conEnlace = (url, titulo) => (url ? {
 export function armarTarjeta(published, { prueba = false, origen } = {}) {
   const r = calcularReporte(published);
   // Con corte el último día del mes, el aviso es el cierre y lleva a la pantalla de cierre.
-  const cierre = esUltimoDiaDelMes(published.corte);
+  const cierre = mesCompleto(published);
   const enlace = cierre
     ? conEnlace(enlacePortal('cierre', origen), `Ver el cierre de ${nombreMes(published.corte).split(' ')[0].toLowerCase()}`)
     : conEnlace(enlacePortal('dashboard', origen), 'Ver el reporte');
@@ -36,7 +36,7 @@ export function armarTarjeta(published, { prueba = false, origen } = {}) {
       { type: 'TextBlock', text: cierre ? `Cierre de ${nombreMes(published.corte)}` : 'Reporte de ventas actualizado', weight: 'Bolder', size: 'Large', wrap: true },
       {
         type: 'TextBlock',
-        text: `Ventas hasta el ${fmtFecha(published.corte)} · publicado${published.publicadoEn ? ` el ${fmtFechaHora(published.publicadoEn)}` : ''} por ${published.por}`,
+        text: `Ventas hasta el ${textoCorte(published)} · publicado${published.publicadoEn ? ` el ${fmtFechaHora(published.publicadoEn)}` : ''} por ${published.por}`,
         isSubtle: true, spacing: 'None', wrap: true,
       },
       {
@@ -130,7 +130,7 @@ export function tarjetaPlanDiario(published, { fecha, history = [], clima = [], 
     body: [
       ...(prueba ? [{ type: 'TextBlock', text: 'AVISO DE PRUEBA', color: 'Attention', weight: 'Bolder', size: 'Small' }] : []),
       { type: 'TextBlock', text: `Para llegar al objetivo: lo de hoy, ${DIA_LARGO[wd]} ${fmtFecha(fecha).slice(0, 5)}`, weight: 'Bolder', size: 'Large', wrap: true },
-      { type: 'TextBlock', text: `Según lo publicado al ${fmtFecha(published.corte)} · avance total ${fmtPct(r.total.avance)}, proyección ${fmtPct(r.total.proyeccionPct)}`, isSubtle: true, spacing: 'None', wrap: true },
+      { type: 'TextBlock', text: `Según lo publicado al ${textoCorte(published)} · avance total ${fmtPct(r.total.avance)}, proyección ${fmtPct(r.total.proyeccionPct)}`, isSubtle: true, spacing: 'None', wrap: true },
       { type: 'FactSet', facts },
       ...(lluviaHoy === true ? [{ type: 'TextBlock', text: 'Hay pronóstico de lluvia: a Minorista se le pide algo menos hoy y un poco más los días secos.', wrap: true, isSubtle: true }] : []),
       ...(atrasadas.length ? [

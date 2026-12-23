@@ -106,7 +106,7 @@ Todas aceptan `formato=csv` (Excel en español: `;` y coma decimal). Un parámet
 | Campo | Qué es |
 |---|---|
 | `version`, `publicado_en`, `generado` | Versión de los datos, última publicación y cuándo se armó la consulta |
-| `corte_empresa`, `corte_sucursales` | Hasta qué día hay datos de las unidades y de las sucursales |
+| `corte_empresa`, `corte_minorista`, `corte_sucursales` | Hasta qué día hay datos de las unidades, de Minorista (se carga a día cerrado) y de las sucursales |
 | `estado_mes` | `cerrado`, `en_curso`, `parcial` (mes pasado con carga incompleta) o `sin_datos` |
 | `estado_periodo`, `meses_sin_cierre` | En `/ranking` con varios meses: `incompleto` si alguno no cerró, y cuáles |
 | `venta`, `tipo_venta` | Guaraníes exactos; `cierre` o `parcial` |
@@ -169,6 +169,6 @@ La tabla `calidad_datos` y `/resumen` (`conciliacion_minorista`) dicen en cada p
 
 ## 6. Límites actuales
 
-- El portal guarda **una sola fecha de corte** para todas las unidades. El corte real de cada una se estima.
+- El portal guarda dos fechas de corte: `corte_empresa` (Mayorista, Fineglass y Fineboats) y `corte_minorista`, que puede ir un día atrás porque se carga a día cerrado. Cada fila de unidad trae la suya en `corte`. Baratote y Total suman ventas hasta fechas distintas cuando no coinciden.
 - Los feriados configurados acá solo generan avisos. Para que cambien la proyección se cargan en Cargar ventas: los de Fineglass en *Feriados de Fineglass*; los de las demás unidades, como *fecha especial*.
 - No hay productos, marcas, proveedores, cantidades (fase 2) ni costos, gastos o punto de equilibrio (fase 3).

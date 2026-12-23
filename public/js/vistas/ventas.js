@@ -1,6 +1,6 @@
 // Vista "Cargar ventas" (admin): formulario del reporte, borrador, publicación y avisos de Teams.
 import * as API from '../api.js';
-import { UNIDADES, IDS, DIAS_SEMANA, PESOS_MINORISTA, calcularReporte, normalizarEspeciales, normalizarFeriados, diasOperativos, diasUnidad, normalizarReporte, validarReporte, mesAnterior, mismoMesAnioAnterior, fmtMiles, fmtPct, fmtFecha, fmtDiaMes, fmtFechaHora, nombreMes, hoyAsuncion, ultimoDiaDelMes, esUltimoDiaDelMes, sumaFijos, MAX_FIJOS } from '../calc.js';
+import { UNIDADES, IDS, DIAS_SEMANA, PESOS_MINORISTA, calcularReporte, normalizarEspeciales, normalizarFeriados, corteDe, textoCorte, mesCompleto, diasOperativos, diasCalendario, diasUnidad, normalizarReporte, validarReporte, mesAnterior, mismoMesAnioAnterior, fmtMiles, fmtPct, fmtFecha, fmtDiaMes, fmtFechaHora, nombreMes, hoyAsuncion, ultimoDiaDelMes, esUltimoDiaDelMes, sumaFijos, MAX_FIJOS } from '../calc.js';
 import { resumirMes, pesoSemana, ultimoDiaCompleto } from '../sucursales.js';
 import { $, CAL_CORTO, DIA_CORTO, esc, handleError, showMsg, showNotice, state, sumarDias, wdDe } from './comun.js';
 
@@ -170,9 +170,19 @@ export function setupVentas() {
 
   $('corte').addEventListener('change', () => {
     state.draft.corte = $('corte').value;
+    state.draft.corteMin = diaCerrado(state.draft.corte);
+    fillCortes();
     $('corte-aviso').hidden = true;
     fillDias();
     fillEspeciales();
+    onDraftChange();
+  });
+
+  $('corte-min').addEventListener('change', () => {
+    const f = $('corte-min').value;
+    state.draft.corteMin = f && f <= state.draft.corte ? f : state.draft.corte;
+    fillCortes();
+    fillDias();
     onDraftChange();
   });
 
@@ -183,7 +193,7 @@ export function setupVentas() {
     if (d.dias.modo === 'manual') {
       for (const u of UNIDADES) {
         if (!d.dias[u.id].mes) {
-          const a = diasOperativos(d.corte, u.calendario, d.feriados);
+          const a = diasCalendario(d, u);
           d.dias[u.id] = { mes: a.mes, curso: a.operados };
         }
       }
@@ -335,24 +345,42 @@ export async function loadVentas() {
   }
 }
 
+// Minorista se carga a día cerrado: hasta el día de corte si ya terminó; si es hoy, hasta ayer.
+const diaCerrado = (corte) => (corte && corte >= hoyAsuncion() ? sumarDias(corte, -1) : corte);
+
+export function fillCortes() {
+  const d = state.draft;
+  $('corte').value = d.corte || '';
+  $('corte-min').value = d.corteMin || '';
+  $('corte-min').max = d.corte || '';
+  const nota = $('corte-min-nota');
+  const sinDias = Boolean(d.corte) && corteDe(d).slice(0, 7) < d.corte.slice(0, 7);
+  nota.hidden = !sinDias;
+  nota.textContent = sinDias ? 'Minorista todavía no tiene un día cerrado en este mes: su proyección queda igual a lo vendido hasta que cierre el primero.' : '';
+}
+
 // Si la fecha de corte quedó vieja (de una carga anterior), propone la de ayer, que es hasta
 // donde suelen llegar las ventas. Al empezar un mes, primero propone cerrar el anterior
 // (fecha = su último día); con el anterior ya cerrado, avisa que hay que pasar al mes nuevo.
 export function sugerirCorte() {
   const d = state.draft;
-  const ayer = sumarDias(hoyAsuncion(), -1);
+  // Quien publica el día en curso (con Minorista a día cerrado) sigue con hoy; si no, se propone ayer.
+  const alDia = corteDe(d) !== d.corte;
+  const ayer = sumarDias(hoyAsuncion(), alDia ? 0 : -1);
   const aviso = $('corte-aviso');
   aviso.hidden = true;
   if (!d.corte || d.corte >= ayer) return;
   const mesCorte = nombreMes(d.corte).split(' ')[0].toLowerCase();
   if (d.corte.slice(0, 7) === ayer.slice(0, 7)) {
-    aviso.innerHTML = `La fecha de corte era el <b>${fmtFecha(d.corte)}</b> (de la carga anterior): la cambié a <b>${fmtFecha(ayer)}</b>, ayer. Si tus cifras llegan hasta otro día, cambiala.`;
+    aviso.innerHTML = `La fecha de corte era el <b>${fmtFecha(d.corte)}</b> (de la carga anterior): la cambié a <b>${fmtFecha(ayer)}</b>, ${alDia ? 'hoy, con Minorista hasta ayer' : 'ayer'}. Si tus cifras llegan hasta otro día, cambiala.`;
     d.corte = ayer;
+    d.corteMin = diaCerrado(ayer);
     onDraftChange();
-  } else if (!esUltimoDiaDelMes(d.corte)) {
+  } else if (!mesCompleto(d)) {
     const fin = ultimoDiaDelMes(d.corte);
     aviso.innerHTML = `<b>Falta cerrar ${esc(mesCorte)}.</b> Cambié la fecha de corte a <b>${fmtFecha(fin)}</b>, el último día del mes: cargá las ventas finales de ${esc(mesCorte)} y publicá. Después cambiá la fecha para empezar el mes nuevo.`;
     d.corte = fin;
+    d.corteMin = fin;
     onDraftChange();
   } else {
     aviso.innerHTML = `${esc(mesCorte[0].toUpperCase() + mesCorte.slice(1))} ya tiene cargado el cierre (${fmtFecha(d.corte)}). Para empezar ${esc(nombreMes(ayer).split(' ')[0].toLowerCase())}, cambiá la fecha de corte y cargá las cifras y objetivos del mes nuevo.`;
@@ -362,7 +390,7 @@ export function sugerirCorte() {
 
 export function fillVentasForm() {
   const d = state.draft;
-  $('corte').value = d.corte || '';
+  fillCortes();
   document.querySelectorAll('#ventas-body input').forEach((el) => {
     const v = d[el.dataset.campo][el.dataset.id];
     el.value = v ? fmtMiles(v) : '';
@@ -468,7 +496,7 @@ export function fillDias() {
     if (manual) {
       v = d.dias[u.id][el.dataset.dias];
     } else {
-      const a = diasOperativos(d.corte, u.calendario, d.feriados);
+      const a = diasCalendario(d, u);
       v = el.dataset.dias === 'mes' ? a.mes : a.operados;
     }
     el.value = v ? String(v) : '';
@@ -559,6 +587,7 @@ export function dudasAntesDePublicar(d) {
     const dias = Math.round((new Date(`${hoy}T12:00:00Z`) - new Date(`${d.corte}T12:00:00Z`)) / 864e5);
     dudas.push(`La fecha de corte es el ${fmtFecha(d.corte)}, hace ${dias} días. La proyección se calcula con esa fecha: si tus ventas llegan hasta ayer (${fmtFecha(ayer)}), cambiala antes de publicar.`);
   }
+  if (esCierre && !mesCompleto(d)) dudas.push(`Minorista llega hasta el ${fmtFecha(corteDe(d))}: así el mes no queda cerrado. Para cerrarlo, poné también el ${fmtFecha(d.corte)}.`);
   const p = state.published;
   if (p && p.corte !== d.corte && IDS.every((id) => Number(p.real?.[id]) === Number(d.real?.[id]))) {
     dudas.push(`Las ventas son las mismas que en la publicación del ${fmtFecha(p.corte)}, pero con otra fecha de corte. ¿Actualizaste las cifras?`);
@@ -579,7 +608,7 @@ export async function publicar() {
   try {
     await saveNow();
     const res = await API.publish($('avisar-teams').checked);
-    const corte = fmtFecha(res.published.corte);
+    const corte = textoCorte(res.published);
     if (res.actualizaDashboard === false) {
       showNotice(`Se guardó el cierre de ${nombreMes(res.published.corte)} (ventas hasta el ${corte}). El dashboard sigue mostrando el mes en curso.${res.teams === 'enviado' ? ' Aviso enviado a Teams.' : ''}`);
     } else if (res.teams === 'enviado') {
@@ -608,6 +637,7 @@ export function renderUltimaPub() {
   el.innerHTML = `
     <div class="kv">
       <div><span>Corte</span><strong>${fmtFecha(p.corte)}</strong></div>
+      ${corteDe(p) !== p.corte ? `<div><span>Corte de Minorista</span><strong>${fmtFecha(corteDe(p))}</strong></div>` : ''}
       <div><span>Publicado</span><strong>${fmtFechaHora(p.publicadoEn)}</strong></div>
       <div><span>Por</span><strong>${esc(p.por)}</strong></div>
       <div><span>Días</span><strong>${r.manual ? 'Manual' : 'Automático'}</strong></div>

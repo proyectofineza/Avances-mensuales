@@ -467,7 +467,9 @@ tfoot td { border-top: 1px solid var(--vidrio-borde-2); border-bottom: 0; font-w
 .peso-input i { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--text-2); font-size: 13px; }
 
 /* Cargar ventas: aviso de la fecha de corte sugerida */
-.form-row:has(.corte-aviso:not([hidden])) { max-width: 560px; }
+.form-row.cortes, .form-row:has(.corte-aviso:not([hidden])) { max-width: 560px; }
+.form-row.cortes input { max-width: 220px; }
+.form-row.cortes label[for="corte-min"] { margin-top: 8px; }
 .form-row:has(.corte-aviso:not([hidden])) input { max-width: 220px; }
 .corte-aviso { margin: 2px 0 0; padding: 8px 12px; border-radius: var(--r-ctl); font-size: 13px; background: var(--warn-bg); color: var(--text); border: 1px solid var(--vidrio-borde); }
 

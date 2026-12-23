@@ -104,7 +104,7 @@ Layout fluido, contenedor `max-width: 1280px`, padding 24px, todo usable en celu
 ### 6.3 Admin · Cargar ventas
 - Panel principal: título "Cargar ventas", subtítulo "Actualizá la venta acumulada del mes y publicá. Los comerciales ven el cambio al instante."
 - Chip de estado: "Cambios sin publicar" (naranja) / "Al día con lo publicado" (azul).
-- Campo **Fecha de corte** (date).
+- Campo **Fecha de corte** (date), para Mayorista, Fineglass y Fineboats, y **Minorista hasta (día cerrado)** (`corteMin`). Al cambiar el corte, Minorista queda en ese día si ya terminó o en ayer si el corte es hoy; se puede cambiar a mano. Cada unidad proyecta con su fecha; Baratote y Total suman las proyecciones y su ritmo ideal pondera los días de cada unidad por su objetivo. El plan día a día arranca en el primer día que Minorista no cerró. Un reporte sin `corteMin` usa el mismo corte para todas. Un mes está completo solo si las dos fechas llegan al último día.
 - Tabla: Unidad (con grupo y "lun a lun" / "lun a vie") · Objetivo mensual (Gs.) · Venta acumulada (Gs.) · Avance (calculado en vivo). Inputs con separador de miles, solo dígitos.
 - Checkbox **"Avisar en el canal de Teams al publicar"** (marcado por defecto).
 - Botones **Descartar cambios** (vuelve a lo publicado) y **Publicar** (primario).
@@ -421,7 +421,7 @@ Cargar las variables de entorno antes del primer deploy. Probar localmente con `
 - Excel: CSV con `;` y BOM, que Excel en español abre directo; exporta todas las sucursales del filtro actual con zona, encargado y objetivo. PDF: el diálogo de imprimir del navegador ("Guardar como PDF"), en tema claro y sin menús ni botones. Compartir: el menú del teléfono (WhatsApp, Teams, correo) con un resumen en texto; en la compu se copia al portapapeles.
 
 ### 12.21 Fecha de corte cuidada
-- Al abrir **Cargar ventas**, si la fecha de corte quedó de una carga anterior (antes de ayer), se cambia sola a **ayer** y se avisa debajo del campo. No cruza de mes: si ayer es de un mes nuevo, solo avisa.
+- Al abrir **Cargar ventas**, si la fecha de corte quedó de una carga anterior (antes de ayer), se cambia sola a **ayer** (o a **hoy**, si la última publicación tenía a Minorista a día cerrado) y se avisa debajo del campo. No cruza de mes: si ayer es de un mes nuevo, solo avisa.
 - Antes de publicar se pide confirmar si la fecha de corte es anterior a ayer o posterior a hoy, o si las ventas son iguales a las de la publicación anterior con otra fecha.
 - La tarjeta de Teams dice **"Ventas hasta el DD/MM/AAAA · publicado el DD/MM/AAAA HH:MM por …"**, para no confundir la fecha de corte con el día de publicación.
 

@@ -14,12 +14,14 @@ export async function enviarAvisoDiario({ fecha = hoyAsuncion(), prueba = false,
   if (!published?.corte) return { ok: false, detalle: 'Todavía no hay nada publicado.' };
   const plan = planRestante(published);
   if (!plan) return { ok: false, detalle: 'Con los días cargados a mano no hay plan por fecha.' };
+  // Solo días posteriores al corte: en uno ya informado, el plan tiene nada más que a Minorista.
+  const fechas = plan.fechas.filter((f) => f > published.corte);
   let dia = fecha;
-  if (!plan.fechas.includes(dia)) {
-    if (!prueba || !plan.fechas.length) {
+  if (!fechas.includes(dia)) {
+    if (!prueba || !fechas.length) {
       return { ok: false, detalle: `El ${fmtFecha(fecha)} no está en el plan: lo publicado llega al ${fmtFecha(published.corte)}.` };
     }
-    dia = plan.fechas[0];
+    dia = fechas[0];
   }
   const [history, clima] = await Promise.all([
     getJSON(`history/${published.corte.slice(0, 7)}`, []),

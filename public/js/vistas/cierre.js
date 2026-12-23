@@ -1,6 +1,6 @@
 // Vista "Cierre de mes".
 import * as API from '../api.js';
-import { PESOS_MINORISTA, calcularReporte, estado, mesAnterior, mismoMesAnioAnterior, fmtMillones, fmtPct, fmtVar, fmtFecha, fmtDiaMes, fmtFechaHora, nombreMes, hoyAsuncion, ultimoDiaDelMes } from '../calc.js';
+import { corteDe, textoCorte, PESOS_MINORISTA, calcularReporte, estado, mesAnterior, mismoMesAnioAnterior, fmtMillones, fmtPct, fmtVar, fmtFecha, fmtDiaMes, fmtFechaHora, nombreMes, hoyAsuncion, ultimoDiaDelMes } from '../calc.js';
 import { informeAHtml } from '../informe.js';
 import { resumirMes, avanceSucursales, resumenZonas } from '../sucursales.js';
 import { $, COLOR, barW, compartirTexto, contarNumeros, descargarCsv, esc, fechaDeMes, gauge, handleError, imprimir, isAdmin, state, sumarDias, varHtml } from './comun.js';
@@ -64,7 +64,7 @@ export function cierreDatos() {
   const d = cierre.datos;
   const rep = d.reporte;
   const fin = ultimoDiaDelMes(fechaDeMes(d.mes));
-  return { d, rep, r: calcularReporte(rep), fin, completo: rep.corte >= fin, nombre: nombreMes(fechaDeMes(d.mes)) };
+  return { d, rep, r: calcularReporte(rep), fin, completo: corteDe(rep) >= fin, nombre: nombreMes(fechaDeMes(d.mes)) };
 }
 
 export function renderCierre() {
@@ -81,12 +81,12 @@ export function renderCierre() {
   const e = estadoCierre(pct, completo);
   const dif = (completo ? t.real : t.proyeccion) - t.objetivo;
   $('cierre-titulo').textContent = `Cierre de ${nombre}`;
-  $('cierre-sub').textContent = `Ventas hasta el ${fmtFecha(rep.corte)}${rep.publicadoEn ? ` · publicado ${fmtFechaHora(rep.publicadoEn)}` : ''}${rep.por ? ` por ${rep.por}` : ''}`;
+  $('cierre-sub').textContent = `Ventas hasta el ${textoCorte(rep)}${rep.publicadoEn ? ` · publicado ${fmtFechaHora(rep.publicadoEn)}` : ''}${rep.por ? ` por ${rep.por}` : ''}`;
 
   const aviso = completo
     ? `<div class="cierre-estado ok"><span><b>Mes completo:</b> ventas hasta el ${fmtFecha(fin)}.</span></div>`
     : `<div class="cierre-estado warn">
-        <div><b>El cierre todavía no está completo.</b> El último reporte llega hasta el ${fmtFecha(rep.corte)} y el mes terminó el ${fmtFecha(fin)}.
+        <div><b>El cierre todavía no está completo.</b> El último reporte llega hasta el ${textoCorte(rep)} y el mes terminó el ${fmtFecha(fin)}.
         ${isAdmin() ? `Cargá las ventas finales con fecha de corte al ${fmtFecha(fin)} y publicá.` : 'Mientras tanto, los números son la proyección al cierre.'}</div>
         ${isAdmin() ? '<button class="btn btn-sm btn-primary" type="button" data-cargar-cierre>Cargar el cierre</button>' : ''}
       </div>`;

@@ -205,4 +205,37 @@ assert.deepEqual(normalizarReporte({ corte: '2026-12-02', fijos: [{ nombre: 'X',
   assert.deepEqual(normalizarReporte({ corte: '2026-12-23' }).feriados, ['2026-12-07', '2026-12-08', '2026-12-25']);
   assert.deepEqual(normalizarReporte({ feriados: ['2027-01-01', 'x', 5, '2027-01-01'] }).feriados, ['2027-01-01']);
 }
+// Minorista a día cerrado: cada unidad proyecta con su fecha.
+{
+  const M = await import('../public/js/calc.js');
+  const base = { corte: '2026-12-23', obj: { may: 310, min: 1000, fgl: 200, fbt: 310 }, real: { may: 230, min: 500, fgl: 150, fbt: 230 } };
+  const sep = { ...base, corteMin: '2026-12-22' }, r = calcularReporte(sep), junto = calcularReporte(base);
+  assert.deepEqual(['may', 'min', 'fgl', 'fbt'].map((id) => [r.unidades[id].diasOperados, r.unidades[id].diasMes]), [[23, 31], [22, 31], [15, 20], [23, 31]]);
+  assert.equal(r.unidades.may.proyeccion, 310); assert.equal(r.unidades.fgl.proyeccion, 200);
+  assert.deepEqual(r.unidades.min, calcularReporte({ ...base, corte: '2026-12-22' }).unidades.min, 'Minorista igual que con todo al 22');
+  for (const id of ['may', 'fgl', 'fbt']) assert.deepEqual(r.unidades[id], junto.unidades[id]);
+  assert.ok(Math.abs(r.total.proyeccion - ['may', 'min', 'fgl', 'fbt'].reduce((s, id) => s + r.unidades[id].proyeccion, 0)) < 1e-6);
+  assert.ok(Math.abs(r.total.ritmoIdeal - (820 * 23 + 1000 * 22) / 31 / 1820) < 1e-12);
+  assert.equal(junto.total.ritmoIdeal, 23 / 31, 'sin separar, como siempre');
+  // Un reporte viejo o una fecha inválida o posterior: el mismo corte para todas.
+  assert.deepEqual(calcularReporte({ ...base, corteMin: '2026-12-30' }), junto); assert.equal(normalizarReporte(base).corteMin, '2026-12-23');
+  assert.equal(normalizarReporte(sep).corteMin, '2026-12-22'); assert.equal(M.textoCorte(sep), '23/12/2026 (Minorista al 22/12)'); assert.equal(M.textoCorte(base), '23/12/2026');
+  // El plan le pide el 23 solo a Minorista, y cada unidad reparte todo lo que le falta.
+  const plan = planRestante(sep);
+  assert.equal(plan.fechas[0], '2026-12-23'); assert.ok(plan.unidades.min.dias[0].monto > 0);
+  for (const id of ['may', 'fgl', 'fbt']) assert.equal(plan.unidades[id].dias[0].monto, 0);
+  for (const id of ['may', 'min', 'fgl', 'fbt']) assert.ok(Math.abs(plan.unidades[id].dias.reduce((s, d) => s + d.monto, 0) - plan.unidades[id].faltante) < 1e-6);
+  assert.equal(planRestante(base).fechas[0], '2026-12-24');
+  // Plan contra lo vendido: a Minorista se le mide hasta su día cerrado.
+  const [tramo] = M.cumplimientoPlan([sep, { ...sep, corte: '2026-12-24', corteMin: '2026-12-23', real: { may: 240, min: 520, fgl: 160, fbt: 240 } }]);
+  assert.deepEqual([tramo.desde, tramo.hasta, tramo.dias, tramo.unidades.min.vendido], ['2026-12-24', '2026-12-24', 1, 20]);
+  assert.equal(tramo.unidades.min.plan, plan.unidades.min.dias[0].monto); assert.equal(tramo.unidades.may.plan, plan.unidades.may.dias[1].monto);
+  // Primer día del mes: Minorista no cerró ninguno y no rompe nada.
+  const uno = calcularReporte({ ...base, corte: '2026-12-01', corteMin: '2026-11-30', real: { may: 10, min: 0, fgl: 10, fbt: 10 } });
+  assert.deepEqual([uno.unidades.min.diasOperados, uno.unidades.min.proyeccion, uno.unidades.may.proyeccion], [0, 0, 310]);
+  assert.equal(M.proyeccionLluvia({ ...base, corte: '2026-12-01', corteMin: '2026-11-30' }), null);
+  assert.equal(M.proyeccionLluvia(sep).diasRestantes, 9);
+  // El mes se cierra cuando también Minorista llega al último día.
+  assert.equal(M.mesCompleto({ corte: '2026-12-31', corteMin: '2026-12-30' }), false); assert.equal(M.mesCompleto({ corte: '2026-12-31' }), true);
+}
 console.log('calc: todas las pruebas pasaron');

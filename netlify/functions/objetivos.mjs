@@ -10,7 +10,7 @@
 // POST { tipo: 'confirmar', mes }      → copia el sugerido como objetivo en Cargar ventas (borrador)
 import { handler, json, readBody, requireUser, HttpError } from '../lib/auth.mjs';
 import { getJSON, setJSON } from '../lib/store.mjs';
-import { hoyAsuncion, normalizarReporte, IDS, esUltimoDiaDelMes } from '../../public/js/calc.js';
+import { hoyAsuncion, normalizarReporte, IDS, mesCompleto } from '../../public/js/calc.js';
 import { NEGOCIOS, UNIDADES_OBJ } from '../../public/js/objetivos.js';
 
 const MES_RE = /^\d{4}-\d{2}$/;
@@ -39,7 +39,7 @@ async function ventasDelMes(mes, historia, { soloCompleto = false } = {}) {
   if (historia[mes]) return { valores: limpiar(historia[mes]), fuente: 'planilla' };
   const cierre = await getJSON(`cierre/${mes}`);
   if (!cierre?.real) return null;
-  const completo = esUltimoDiaDelMes(cierre.corte);
+  const completo = mesCompleto(cierre);
   if (soloCompleto && !completo) return null;
   return { valores: Object.fromEntries(IDS.map((id) => [id, cierre.real[id] || 0])), fuente: 'portal', corte: cierre.corte, completo };
 }

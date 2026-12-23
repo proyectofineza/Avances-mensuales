@@ -4,7 +4,7 @@
 import {
   resumirMes, alertasSucursales, pesoSemana, compararDias, mismoDiaSemana, ultimoDiaCompleto, ultimasSemanas, NO_MINORISTA,
 } from './sucursales.js';
-import { calcularReporte, nombreMes, mesAnterior, mismoMesAnioAnterior, DIAS_SEMANA } from './calc.js';
+import { corteDe, calcularReporte, nombreMes, mesAnterior, mismoMesAnioAnterior, DIAS_SEMANA } from './calc.js';
 
 export const MAX_TEXTO = 20000;
 
@@ -108,6 +108,7 @@ export function armarContexto({ mes, filas, published, clima, filasSemanas }) {
     const u = (c) => ({ objetivo: M(c.objetivo), real: M(c.real), avance: P(c.avance), proyeccion: M(c.proyeccion), proyeccionDelObjetivo: P(c.proyeccionPct) });
     ctx.objetivosPublicados = {
       corte: published.corte,
+      corteMinorista: corteDe(published),
       minorista: u(r.unidades.min),
       baratote: u(r.baratote),
       totalEmpresa: { ...u(r.total), vsMesAnterior: P(r.total.varAnt), vsMismoMesAnioAnterior: P(r.total.varAa) },

@@ -138,7 +138,7 @@ export function armar(g, { modo = 'resumen', diarios = {} } = {}) {
     ...(completo ? meses : mes ? [mes] : []).flatMap(objS),
   ], 'En un mes sin cerrar, el cumplimiento y la brecha usan la proyección.');
   tabla('proyecciones', 'Proyecciones al cierre', [
-    ...(empresa ? [...empresa.unidades, empresa.baratote, empresa.total_ventas].map((x) => ({ periodo: empresa.mes, ambito: 'unidad', nombre: x.nombre, corte: empresa.corte, vendido: x.venta, proyeccion: x.proyeccion, objetivo: x.objetivo, proyeccion_pct: x.proyeccion_pct, brecha: x.brecha_proyectada, venta_diaria_necesaria: x.venta_diaria_necesaria })) : []),
+    ...(empresa ? [...empresa.unidades, empresa.baratote, empresa.total_ventas].map((x) => ({ periodo: empresa.mes, ambito: 'unidad', nombre: x.nombre, corte: x.corte, vendido: x.venta, proyeccion: x.proyeccion, objetivo: x.objetivo, proyeccion_pct: x.proyeccion_pct, brecha: x.brecha_proyectada, venta_diaria_necesaria: x.venta_diaria_necesaria })) : []),
     ...anual.filter((x) => x.proyeccion_anual).map((x) => ({ periodo: c.mes_en_curso.slice(0, 4), ambito: 'unidad, cierre anual', nombre: x.nombre, corte: c.corte_empresa, vendido: x.acumulado_cerrado?.venta ?? null, proyeccion: x.proyeccion_anual.monto, objetivo: null, proyeccion_pct: null, brecha: null, venta_diaria_necesaria: null })),
     ...filasMes.filter((x) => x.proyeccion !== null).map((x) => ({ periodo: x.mes, ambito: 'sucursal', nombre: x.sucursal, corte: x.corte, vendido: x.venta, proyeccion: x.proyeccion, objetivo: x.objetivo, proyeccion_pct: x.proyeccion_pct, brecha: x.brecha, venta_diaria_necesaria: x.venta_diaria_necesaria })),
   ], 'En el cierre anual, "vendido" son los meses cerrados.');
@@ -194,9 +194,9 @@ export function armar(g, { modo = 'resumen', diarios = {} } = {}) {
   const ESTADO = { cerrado: 'Mes cerrado', en_curso: 'Mes en curso', parcial: 'Carga incompleta' };
   const cal = [];
   const control = (que, estado, detalle) => cal.push({ control: que, estado, detalle });
-  control('Corte de las unidades', c.corte_empresa ? 'ok' : 'sin datos', c.corte_empresa || 'No hay nada publicado');
+  control('Corte de las unidades', c.corte_empresa ? 'ok' : 'sin datos', c.corte_empresa ? `${c.corte_empresa}${c.corte_minorista !== c.corte_empresa ? `. Minorista, a día cerrado: ${c.corte_minorista}` : ''}` : 'No hay nada publicado');
   control('Corte de las sucursales', c.corte_sucursales ? 'ok' : 'sin datos', `${c.corte_sucursales || 'Sin datos'}${mes && c.meses[mes].dia_incompleto ? `. El ${c.meses[mes].dia_incompleto} es un día parcial y no se cuenta` : ''}`);
-  if (c.corte_empresa && c.corte_sucursales && c.corte_empresa !== c.corte_sucursales) control('Fechas de corte', 'revisar', `Unidades al ${c.corte_empresa} y sucursales al ${c.corte_sucursales}`);
+  if (c.corte_minorista && c.corte_sucursales && c.corte_minorista !== c.corte_sucursales) control('Fechas de corte', 'revisar', `Minorista al ${c.corte_minorista} y sucursales al ${c.corte_sucursales}`);
   const k = c.conciliacion;
   if (k) {
     control('Minorista: Dashboard contra Sucursales', Math.abs(k.diferencia_puntos) >= 0.1 ? 'revisar' : 'ok', `Dashboard proyecta ${k.dashboard.proyeccion_pct}% (corte ${k.dashboard.corte}, venta ${k.dashboard.venta}) y Sucursales ${k.sucursales.proyeccion_pct}% (corte ${k.sucursales.corte}, venta ${k.sucursales.venta}): ${k.diferencia_puntos} puntos`);
@@ -235,7 +235,7 @@ export function armar(g, { modo = 'resumen', diarios = {} } = {}) {
 
   const metadata = {
     empresa: 'FINEZA S.A.', contenido: 'Consulta ejecutiva: información comercial consolidada', modo, publicacion: g.version, publicado_en: local(c.publicado_en), generado: local(g.generado), zona_horaria: 'America/Asuncion', moneda: 'PYG', montos: 'Guaraníes enteros, sin redondear',
-    corte_empresa: c.corte_empresa, corte_sucursales: c.corte_sucursales, mes_en_curso: c.mes_en_curso, ...(g.desactualizado ? { desactualizado: true } : {}),
+    corte_empresa: c.corte_empresa, corte_minorista: c.corte_minorista, corte_sucursales: c.corte_sucursales, mes_en_curso: c.mes_en_curso, ...(g.desactualizado ? { desactualizado: true } : {}),
     periodos: { sucursales_mensual: meses.length ? { desde: meses[0], hasta: meses.at(-1) } : null, sucursales_diario: mesesD, unidades: mesesU.length ? { desde: mesesU[0], hasta: mesesU.at(-1) } : null },
     integridad: cal.some((x) => x.estado === 'revisar') ? 'con observaciones (ver calidad_datos)' : 'sin observaciones',
     aclaraciones: ['Un dato vacío (null) significa sin dato, no cero.', 'Un mes en curso nunca es un cierre: sus comparaciones usan la proyección.', 'Los ingresos fijos no son ventas.', 'No hay costos: estos datos no permiten hablar de rentabilidad.'],

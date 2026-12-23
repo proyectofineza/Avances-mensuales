@@ -230,10 +230,14 @@ assert.ok(!c.sucursales.some((s) => s.nombre === 'CENTRAL'));
 {
   const u = mundo('2026-12-31');
   u.diarios['2026-12'].filas.push(...u.diarios['2026-12'].filas.filter((x) => x.fecha === '2026-12-30').map((x) => ({ ...x, fecha: '2026-12-31' })));
-  u.publicado = { ...u.publicado, corte: '2026-12-31', publicadoEn: '2026-12-31T13:00:00.000Z' };
+  u.publicado = { ...u.publicado, corte: '2026-12-31', corteMin: '2026-12-31', publicadoEn: '2026-12-31T13:00:00.000Z' };
   const estados = (x) => [D.RUTAS.sucursal.fn(x, { buscar: 'capiata 1' }, {}).datos.tipo_venta, D.RUTAS.empresa.fn(x, { mes: '2026-12', unidad: 'may' }, {}).datos.meses[0].tipo_venta];
   assert.deepEqual(estados(D.construir(fuentes(u))), ['parcial', 'parcial']);
   assert.deepEqual(estados(D.construir({ ...fuentes(u), hoy: '2027-01-01' })), ['cierre', 'cierre']);
+  // Si Minorista quedó en el 30, el mes todavía no está cerrado y cada unidad muestra su fecha.
+  const falta = D.construir({ ...fuentes({ ...u, publicado: { ...u.publicado, corteMin: '2026-12-30' } }), hoy: '2027-01-01' });
+  assert.equal(estados(falta)[1], 'parcial'); assert.equal(falta.corte_minorista, '2026-12-30');
+  assert.deepEqual(['may', 'min'].map((unidad) => D.RUTAS.empresa.fn(falta, { mes: '2026-12', unidad }, {}).datos.meses[0].corte), ['2026-12-31', '2026-12-30']);
   // Corte escrito por error en el futuro: se avisa.
   u.publicado.publicadoEn = '2026-12-23T13:00:00.000Z';
   assert.ok(D.construir({ ...fuentes(u), hoy: '2026-12-23' }).alertas.some((a) => a.tipo === 'corte_adelantado' && a.nivel === 'alto'));
@@ -361,6 +365,10 @@ assert.throws(() => ruta('sucursales', { unidad: 'fgl' }), /Minorista/);
   assert.deepEqual([fer.unidades.fgl.dias_operados_reglas, fer.unidades.fgl.dias_mes_reglas, fer.unidades.may.dias_operados_reglas], [15, 22, 22]);
   assert.equal(fer.alertas.length, 1);
   // Venta que no cambia desde el corte anterior: ese día no cuenta como incorporado (Fineboats no avisa: es referencial).
+  // Minorista a día cerrado y el resto cargado hoy mismo: es a propósito, sin aviso.
+  const cerrado = D.revisarDias(dia('2026-12-23', '2026-12-23T16:00:00Z', { corteMin: '2026-12-22', feriados: undefined }), [], rg);
+  assert.deepEqual(['may', 'min', 'fgl'].map((u) => [cerrado.unidades[u].dias_operados_portal, cerrado.unidades[u].dias_operados_reglas]), [[23, 23], [22, 22], [15, 15]]);
+  assert.ok(!cerrado.alertas.some((a) => a.tipo === 'dias_incoherentes'));
   // Los feriados de Fineglass del reporte cuentan igual en el portal y en las reglas: sin aviso.
   const conF = D.revisarDias(dia('2026-12-23', '2026-12-24T12:00:00Z', { feriados: undefined }), [], rg);
   assert.deepEqual([conF.unidades.fgl.dias_operados_portal, conF.unidades.fgl.dias_mes_portal, conF.unidades.fgl.dias_operados_reglas, conF.unidades.fgl.dias_mes_reglas], [15, 20, 15, 20]);

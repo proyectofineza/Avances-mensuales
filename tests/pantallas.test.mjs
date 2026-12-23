@@ -557,6 +557,13 @@ try {
     const antes = await adm.eval(`document.getElementById('corte').value`);
     await poner('2026-12-23');
     assert.match(await textoDe(adm, '#fer-lista'), /día 15 de 20/);
+    // Con el corte en hoy, Minorista queda en ayer y las demás siguen en hoy.
+    const hoy = await adm.eval(`import('/js/calc.js').then((m) => m.hoyAsuncion())`);
+    const ayer = new Date(new Date(`${hoy}T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
+    await poner(hoy);
+    assert.equal(await adm.eval(`document.getElementById('corte-min').value`), ayer);
+    if (hoy.slice(8) !== '01') assert.deepEqual(await adm.eval(`['may', 'min'].map((u) => Number(document.querySelector('[data-dias="curso"][data-id="' + u + '"]').value))`), [Number(hoy.slice(8)), Number(ayer.slice(8))]);
+    await poner('2026-12-23');
     await adm.eval(`(() => { document.getElementById('fer-fecha').value = '2026-12-31'; document.getElementById('btn-fer-agregar').click(); })()`);
     assert.match(await textoDe(adm, '#fer-lista'), /31\/12\/2026[\s\S]*día 15 de 19/);
     await adm.eval(`document.querySelector('[data-fer-borrar="2026-12-31"]').click()`);

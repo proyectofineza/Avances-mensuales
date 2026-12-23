@@ -1,7 +1,7 @@
 // Vista "Consulta ejecutiva" (admin y solo lectura): muestra en tablas lo mismo que responde /api/consulta.
 // No calcula nada: todas las cuentas vienen del servidor (netlify/lib/consulta-datos.mjs).
 import * as API from '../api.js';
-import { fmtFecha, fmtFechaHora, fmtMiles, hoyAsuncion } from '../calc.js';
+import { textoCorte, fmtFecha, fmtFechaHora, fmtMiles, hoyAsuncion } from '../calc.js';
 import { $, MES_CORTO, MES_LARGO, esc, handleError, isAdmin, showMsg } from './comun.js';
 
 const f = { anio: '', mes: '', ciudad: '', supervisor: '', unidad: '', estado: '', buscar: '', desde: '', hasta: '', tipo: 'caida_monto', por: 'sucursal', detalle: 'mensual', parte: '1' };
@@ -119,7 +119,7 @@ export async function loadConsulta() {
     ]);
     if (n !== pedido) return;
     const g = [empresa, lista, alertas].find((x) => x?.version);
-    if (g) $('ce-sub').textContent = `Publicación ${g.version} · unidades al ${fmtFecha(g.corte_empresa) || 'sin dato'} · sucursales al ${fmtFecha(g.corte_sucursales) || 'sin dato'} · publicado el ${fmtFechaHora(g.publicado_en) || 'sin dato'}`;
+    if (g) $('ce-sub').textContent = `Publicación ${g.version} · unidades al ${g.corte_empresa ? textoCorte({ corte: g.corte_empresa, corteMin: g.corte_minorista }) : 'sin dato'} · sucursales al ${fmtFecha(g.corte_sucursales) || 'sin dato'} · publicado el ${fmtFechaHora(g.publicado_en) || 'sin dato'}`;
     $('ce-contenido').innerHTML = [
       f.buscar && fichaHtml(ficha, unMes), empresaHtml(empresa, periodo), hayMes && analisisHtml(analisis, { ...periodo, ...suc }), hayMes && rankingHtml(ranking, pRank), hayMes && sucursalesHtml(lista, pSuc), hayMes && historicoHtml(historico, pHist), alertasHtml(alertas), ticketsHtml(tickets),
     ].filter(Boolean).join('');

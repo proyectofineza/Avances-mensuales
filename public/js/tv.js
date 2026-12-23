@@ -1,6 +1,6 @@
 // Modo pantalla (TV / reuniones): pantallas grandes que van rotando solas. Usa la sesión del portal.
 import * as API from './api.js';
-import { calcularReporte, estado, fmtMillones, fmtPct, fmtFecha, fmtFechaHora, nombreMes, PESOS_MINORISTA } from './calc.js';
+import { textoCorte, calcularReporte, estado, fmtMillones, fmtPct, fmtFecha, fmtFechaHora, nombreMes, PESOS_MINORISTA } from './calc.js';
 import { resumirMes, avanceSucursales, ultimoDiaCompleto, resumenZonas } from './sucursales.js';
 import { resumenSupervisores, mejorasSucursales, SIN_SUPERVISOR } from './reportes.js';
 
@@ -38,7 +38,7 @@ function armarPantallas({ published, datos, config }) {
       titulo: 'Avance del mes',
       html: `
         <h1 class="tv-h1">Avance de ventas · ${esc(nombreMes(published.corte))}</h1>
-        <p class="tv-sub">Ventas hasta el ${esc(fmtFecha(published.corte))}</p>
+        <p class="tv-sub">Ventas hasta el ${esc(textoCorte(published))}</p>
         <div class="tv-grande">
           <div><span>Avance total</span><b>${fmtPct(r.total.avance)}</b><small>${fmtMillones(r.total.real)} de ${fmtMillones(r.total.objetivo)}</small></div>
           <div><span>Proyección al cierre</span><b class="tv-${estado(r.total.proyeccionPct).clase}">${fmtPct(r.total.proyeccionPct)}</b><small>${fmtMillones(r.total.proyeccion)}</small></div>

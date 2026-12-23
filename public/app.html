@@ -122,9 +122,13 @@
             <span class="chip" id="draft-status"></span>
           </div>
 
-          <div class="form-row">
+          <div class="form-row cortes">
             <label for="corte">Fecha de corte</label>
             <input type="date" id="corte">
+            <label for="corte-min">Minorista hasta (día cerrado)</label>
+            <input type="date" id="corte-min" aria-describedby="corte-min-ayuda">
+            <p class="muted small" id="corte-min-ayuda" style="margin:0">Mayorista, Fineglass y Fineboats van hasta la fecha de corte. Si el corte es hoy, Minorista queda en ayer.</p>
+            <p class="corte-aviso" id="corte-min-nota" role="status" hidden></p>
             <p class="corte-aviso" id="corte-aviso" role="status" hidden></p>
           </div>
 
