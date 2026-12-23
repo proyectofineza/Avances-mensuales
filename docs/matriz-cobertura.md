@@ -54,6 +54,6 @@ Todo lo que ve el perfil **Solo lectura**, contrastado con `/api/consulta/*`.
 ## Diferencias que conviene conocer
 
 - **Piso de Bajo la lupa:** en la pantalla lo elige cada persona y queda en su navegador. La API usa 50 millones salvo que se indique `piso`.
-- **Clima:** la API usa el último pronóstico guardado por el portal, que se renueva una vez por día y cuando alguien abre el Dashboard. Si tiene más de 3 horas, `vencido` es `true`.
+- **Clima:** la API usa el último pronóstico guardado por el portal, que se renueva dos veces por día y cuando alguien abre el Dashboard. Si tiene más de 3 horas, `vencido` es `true`.
 - **Informe IA:** el texto es el publicado. Los indicadores son los actuales; si hubo cargas después, `aviso` lo dice.
 - **Decimales:** la API da dos y la pantalla uno.
