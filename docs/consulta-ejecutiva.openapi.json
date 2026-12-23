@@ -36,6 +36,19 @@
                     "generado": {
                       "type": "string"
                     },
+                    "publicado_en": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "moneda": {
+                      "type": "string"
+                    },
+                    "desactualizado": {
+                      "type": "boolean",
+                      "description": "true: no se pudo actualizar y son datos anteriores. Avisarlo."
+                    },
                     "corte_empresa": {
                       "type": [
                         "string",
@@ -131,6 +144,19 @@
                     "generado": {
                       "type": "string"
                     },
+                    "publicado_en": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "moneda": {
+                      "type": "string"
+                    },
+                    "desactualizado": {
+                      "type": "boolean",
+                      "description": "true: no se pudo actualizar y son datos anteriores. Avisarlo."
+                    },
                     "corte_empresa": {
                       "type": [
                         "string",
@@ -212,7 +238,7 @@
             "name": "estado",
             "in": "query",
             "required": false,
-            "description": "Estado de la sucursal. En ranking, solo activa o nueva",
+            "description": "Estado de la sucursal. Sin indicarlo, activas (en historico, todas)",
             "schema": {
               "type": "string",
               "enum": [
@@ -221,35 +247,6 @@
                 "sin_movimiento",
                 "nueva",
                 "todas"
-              ]
-            }
-          },
-          {
-            "name": "unidad",
-            "in": "query",
-            "required": false,
-            "description": "Unidad de negocio. Las sucursales son todas de Minorista (min)",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "total",
-                "bar",
-                "min",
-                "may",
-                "fgl",
-                "fbt"
-              ]
-            }
-          },
-          {
-            "name": "campos",
-            "in": "query",
-            "required": false,
-            "description": "\"todos\" para la fila completa",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "todos"
               ]
             }
           }
@@ -267,6 +264,19 @@
                     },
                     "generado": {
                       "type": "string"
+                    },
+                    "publicado_en": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "moneda": {
+                      "type": "string"
+                    },
+                    "desactualizado": {
+                      "type": "boolean",
+                      "description": "true: no se pudo actualizar y son datos anteriores. Avisarlo."
                     },
                     "corte_empresa": {
                       "type": [
@@ -402,32 +412,12 @@
             "name": "estado",
             "in": "query",
             "required": false,
-            "description": "Estado de la sucursal. En ranking, solo activa o nueva",
+            "description": "Solo activas, o solo las nuevas",
             "schema": {
               "type": "string",
               "enum": [
                 "activa",
-                "cerrada",
-                "sin_movimiento",
-                "nueva",
-                "todas"
-              ]
-            }
-          },
-          {
-            "name": "unidad",
-            "in": "query",
-            "required": false,
-            "description": "Unidad de negocio. Las sucursales son todas de Minorista (min)",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "total",
-                "bar",
-                "min",
-                "may",
-                "fgl",
-                "fbt"
+                "nueva"
               ]
             }
           },
@@ -435,10 +425,12 @@
             "name": "limite",
             "in": "query",
             "required": false,
-            "description": "Cantidad máxima de filas",
+            "description": "Cantidad de filas (10 si no se indica, 200 como máximo)",
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 200,
+              "default": 10
             }
           }
         ],
@@ -455,6 +447,19 @@
                     },
                     "generado": {
                       "type": "string"
+                    },
+                    "publicado_en": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "moneda": {
+                      "type": "string"
+                    },
+                    "desactualizado": {
+                      "type": "boolean",
+                      "description": "true: no se pudo actualizar y son datos anteriores. Avisarlo."
                     },
                     "corte_empresa": {
                       "type": [
@@ -499,7 +504,7 @@
             "name": "unidad",
             "in": "query",
             "required": false,
-            "description": "Unidad de negocio. Las sucursales son todas de Minorista (min)",
+            "description": "Unidad de negocio. bar = Baratote (Mayorista + Minorista)",
             "schema": {
               "type": "string",
               "enum": [
@@ -566,6 +571,19 @@
                     },
                     "generado": {
                       "type": "string"
+                    },
+                    "publicado_en": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "moneda": {
+                      "type": "string"
+                    },
+                    "desactualizado": {
+                      "type": "boolean",
+                      "description": "true: no se pudo actualizar y son datos anteriores. Avisarlo."
                     },
                     "corte_empresa": {
                       "type": [
@@ -690,7 +708,7 @@
             "name": "estado",
             "in": "query",
             "required": false,
-            "description": "Estado de la sucursal. En ranking, solo activa o nueva",
+            "description": "Estado de la sucursal. Sin indicarlo, activas (en historico, todas)",
             "schema": {
               "type": "string",
               "enum": [
@@ -703,30 +721,15 @@
             }
           },
           {
-            "name": "unidad",
-            "in": "query",
-            "required": false,
-            "description": "Unidad de negocio. Las sucursales son todas de Minorista (min)",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "total",
-                "bar",
-                "min",
-                "may",
-                "fgl",
-                "fbt"
-              ]
-            }
-          },
-          {
             "name": "limite",
             "in": "query",
             "required": false,
-            "description": "Cantidad máxima de filas",
+            "description": "Cantidad de filas (250 si no se indica, 300 como máximo)",
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 300,
+              "default": 250
             }
           },
           {
@@ -753,6 +756,19 @@
                     },
                     "generado": {
                       "type": "string"
+                    },
+                    "publicado_en": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "moneda": {
+                      "type": "string"
+                    },
+                    "desactualizado": {
+                      "type": "boolean",
+                      "description": "true: no se pudo actualizar y son datos anteriores. Avisarlo."
                     },
                     "corte_empresa": {
                       "type": [
@@ -799,7 +815,26 @@
             "required": false,
             "description": "Tipo de alerta",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "riesgo_objetivo",
+                "caida_interanual",
+                "sin_venta_reciente",
+                "sin_movimiento",
+                "pierde_participacion",
+                "bajo_piso",
+                "dias_incoherentes",
+                "corte_adelantado",
+                "minorista_no_coincide",
+                "dia_incompleto",
+                "dias_sin_cargar",
+                "mes_parcial",
+                "cierre_sin_marcar",
+                "cerrada_con_ventas",
+                "sucursal_nueva",
+                "datos_incompletos",
+                "nombre_duplicado"
+              ]
             }
           },
           {
@@ -829,10 +864,12 @@
             "name": "limite",
             "in": "query",
             "required": false,
-            "description": "Cantidad máxima de filas",
+            "description": "Cantidad de filas (100 si no se indica, 300 como máximo)",
             "schema": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 300,
+              "default": 100
             }
           }
         ],
@@ -849,6 +886,19 @@
                     },
                     "generado": {
                       "type": "string"
+                    },
+                    "publicado_en": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "moneda": {
+                      "type": "string"
+                    },
+                    "desactualizado": {
+                      "type": "boolean",
+                      "description": "true: no se pudo actualizar y son datos anteriores. Avisarlo."
                     },
                     "corte_empresa": {
                       "type": [
@@ -903,6 +953,19 @@
                     "generado": {
                       "type": "string"
                     },
+                    "publicado_en": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "moneda": {
+                      "type": "string"
+                    },
+                    "desactualizado": {
+                      "type": "boolean",
+                      "description": "true: no se pudo actualizar y son datos anteriores. Avisarlo."
+                    },
                     "corte_empresa": {
                       "type": [
                         "string",
@@ -955,6 +1018,19 @@
                     },
                     "generado": {
                       "type": "string"
+                    },
+                    "publicado_en": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "moneda": {
+                      "type": "string"
+                    },
+                    "desactualizado": {
+                      "type": "boolean",
+                      "description": "true: no se pudo actualizar y son datos anteriores. Avisarlo."
                     },
                     "corte_empresa": {
                       "type": [

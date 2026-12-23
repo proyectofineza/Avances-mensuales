@@ -3,12 +3,12 @@
 // GET /api/consulta/:recurso       → { esquema, version, generado, corte…, datos }   (&formato=csv baja la tabla)
 // Entra un usuario del portal (admin o solo lectura) con su sesión, o una clave de servicio en Authorization: Bearer.
 // PUT /api/consulta/reglas (solo admin, con su sesión) → horario de Fineglass y feriados o cierres por unidad
-import { handler, json, readBody, requireUser, HttpError } from '../lib/auth.mjs';
+import { handler, json, mismoSitio, readBody, requireUser, HttpError } from '../lib/auth.mjs';
 import { getJSON, setJSON } from '../lib/store.mjs';
 import { requireCredencial } from '../lib/credenciales.mjs';
 import { consolidado } from '../lib/consulta.mjs';
 import { leerConfig, todosLosTickets } from '../lib/tickets.mjs';
-import { RUTAS, aCsv, consultaTickets, mesPedido, normalizarReglas, validarParametros, buscarSucursal } from '../lib/consulta-datos.mjs';
+import { RUTAS, aCsv, consultaTickets, mesPedido, reglasDe, validarParametros, buscarSucursal } from '../lib/consulta-datos.mjs';
 
 const SEGURIDAD = { 'x-content-type-options': 'nosniff', vary: 'Authorization, Cookie' };
 
@@ -20,8 +20,9 @@ export default handler(async (req, context) => {
   const recurso = context?.params?.recurso || url.pathname.replace(/^\/api\/consulta\/?/, '');
 
   if (req.method === 'PUT' && recurso === 'reglas') {
+    mismoSitio(req);
     await requireUser(req, ['admin']);
-    const reglas = normalizarReglas(await readBody(req));
+    const reglas = reglasDe(await readBody(req), await getJSON('consulta-reglas'));
     await setJSON('consulta-reglas', reglas);
     return json({ reglas });
   }

@@ -128,7 +128,7 @@ function empresaHtml(r, periodo) {
   if (!d) return tarjeta('empresa', 'Unidades de negocio', '', error(r), 'empresa', p);
   const cuerpo = tabla('Ventas por unidad y mes', [
     ['Unidad', (x) => `${esc(x.nombre)}${x.referencial ? ' <span class="chip off">Referencial</span>' : ''}`], ['Mes', (x) => mesCorto(x.mes)], ['Dato', (x) => `${ESTADO_MES[x.estado_mes]}${x.corte && x.estado_mes !== 'cerrado' ? ` al ${fmtFecha(x.corte)}` : ''}`],
-    ['Venta (Gs.)', (x) => gs(x.venta), 1], ['Objetivo (Gs.)', (x) => gs(x.objetivo), 1], ['Avance', (x) => pc(x.avance_pct), 1], ['Proyección (Gs.)', (x) => (x.estado_mes === 'en_curso' ? gs(x.proyeccion) : '—'), 1], ['Brecha (Gs.)', (x) => gs(x.brecha), 1],
+    ['Venta (Gs.)', (x) => gs(x.venta), 1], ['Objetivo (Gs.)', (x) => gs(x.objetivo), 1], ['Avance', (x) => pc(x.avance_pct), 1], ['Proyección (Gs.)', (x) => (x.proyeccion === null ? '—' : gs(x.proyeccion)), 1], ['Brecha (Gs.)', (x) => gs(x.brecha), 1],
     ['vs. año ant.', (x) => va(x.variacion_anual_pct), 1], ['vs. mes ant.', (x) => va(x.variacion_mensual_pct), 1],
   ], d.meses);
   const extremos = !f.mes && d.resumen.some((x) => x.mejor_mes) ? tabla('Mejor y peor mes cerrado del año', [['Unidad', (x) => esc(x.nombre)], ['Mejor mes', (x) => (x.mejor_mes ? nombreMes(x.mejor_mes.mes) : '—')], ['Venta (Gs.)', (x) => gs(x.mejor_mes?.venta), 1], ['Peor mes', (x) => (x.peor_mes ? nombreMes(x.peor_mes.mes) : '—')], ['Venta (Gs.)', (x) => gs(x.peor_mes?.venta), 1], ['Acumulado contra el año anterior', (x) => va(x.acumulado_cerrado?.variacion_anual_pct), 1]], d.resumen) : '';
@@ -161,7 +161,7 @@ function sucursalesHtml(r, params) {
   const d = r?.datos;
   if (!d) return tarjeta('sucursales', 'Sucursales', '', error(r), 'sucursales', p);
   const cerrado = d.estado_mes === 'cerrado';
-  return tarjeta('sucursales', 'Sucursales', `${d.cantidad} sucursales · ${nombreMes(d.mes)} · ${cerrado ? 'cierre del mes' : `venta parcial al ${fmtFecha(d.corte)}; brecha y comparaciones con la proyección`}`, tabla(`Sucursales en ${nombreMes(d.mes)}`, [
+  return tarjeta('sucursales', 'Sucursales', `${d.cantidad} sucursales · ${f.mes ? '' : 'último mes con datos: '}${nombreMes(d.mes)} · ${cerrado ? 'cierre del mes' : `venta parcial al ${fmtFecha(d.corte)}; brecha y comparaciones con la proyección`}`, tabla(`Sucursales en ${nombreMes(d.mes)}`, [
     ['Sucursal', botonSuc], ['Ciudad', (x) => esc(x.ciudad)], ['Supervisor', (x) => esc(x.supervisor)], ['Venta (Gs.)', (x) => gs(x.venta), 1], ['Objetivo (Gs.)', (x) => gs(x.objetivo), 1], ['Avance', (x) => pc(x.avance_pct), 1],
     ...(cerrado ? [] : [['Proyección (Gs.)', (x) => gs(x.proyeccion), 1]]), ['Brecha (Gs.)', (x) => gs(x.brecha), 1], ['vs. año ant.', (x) => va(x.variacion_anual_pct), 1], ['vs. mes ant.', (x) => va(x.variacion_mensual_pct), 1],
   ], d.sucursales), 'sucursales', p);
@@ -172,7 +172,7 @@ function alertasHtml(r) {
   if (!d) return tarjeta('alertas', 'Alertas', '', error(r), 'alertas', {});
   return tarjeta('alertas', 'Alertas de riesgo y datos', `${d.total} en total. Solo avisan: no cambian ningún dato cargado.`, tabla('Alertas', [
     ['Alerta', (x) => esc(TIPO_ALERTA[x.tipo] || x.tipo)], ['Nivel', (x) => `<span class="chip ${NIVEL[x.nivel]}">${esc(x.nivel)}</span>`], ['Dónde', (x) => (x.sucursal ? botonSuc(x) : esc(opciones.unidades.find((u) => u.id === x.unidad)?.nombre || 'General'))], ['Detalle', (x) => esc(x.detalle)],
-  ], d.alertas, 'No hay alertas.'), 'alertas', { limite: 1000 });
+  ], d.alertas, 'No hay alertas.'), 'alertas', { limite: 300 });
 }
 
 function ticketsHtml(r) {
@@ -236,12 +236,14 @@ async function onAdminSubmit(e) {
 }
 
 async function accionClave(datos, texto) {
+  const trabar = (si) => $('ce-admin').querySelectorAll('button').forEach((b) => { b.disabled = si; }); // un doble clic no crea dos claves
+  trabar(true);
   try {
     const r = await API.accionClave(datos);
     if (r.token) claveNueva = r.token;
     await pintarAdmin();
     showMsg($('ce-clave-msg'), texto, true);
-  } catch (err) { handleError(err, $('ce-clave-msg')); }
+  } catch (err) { handleError(err, $('ce-clave-msg')); } finally { trabar(false); }
 }
 
 async function onAdmin(e) {
@@ -254,5 +256,5 @@ async function onAdmin(e) {
   if (accion === 'ocultar') { claveNueva = null; return pintarAdmin(); }
   const nombre = claves.find((x) => x.id === id)?.nombre;
   if (accion === 'revocar' && !window.confirm(`¿Revocar la clave "${nombre}"? El asistente que la use deja de tener acceso en el acto.`)) return undefined;
-  return accionClave({ accion, id }, accion === 'renovar' ? 'Clave renovada: la anterior sirve 24 horas más.' : 'Clave revocada.');
+  return accionClave({ accion, id }, accion === 'renovar' ? 'Clave renovada: la anterior sirve hasta 24 horas más.' : 'Clave revocada.');
 }

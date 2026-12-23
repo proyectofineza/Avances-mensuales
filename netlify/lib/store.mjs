@@ -20,7 +20,9 @@ async function sellar(key) {
   if (!FUENTES_CONSULTA.test(key)) return;
   const sello = { rev: crypto.randomUUID(), fecha: new Date().toISOString() };
   // Si falla, el dato ya quedó guardado: no se corta la carga por esto (la consulta se rehace igual al vencer).
-  try { await store().setJSON(SELLO_CONSULTA, sello); } catch (err) { console.error('No se pudo marcar la consulta', err); }
+  for (let i = 1; i <= 3; i++) {
+    try { await store().setJSON(SELLO_CONSULTA, sello); return; } catch (err) { if (i === 3) console.error('No se pudo marcar la consulta', err); }
+  }
 }
 
 export async function setJSON(key, value) {

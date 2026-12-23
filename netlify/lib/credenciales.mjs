@@ -84,6 +84,7 @@ export async function revocarCredencial(id, por) {
 export async function renovarCredencial(id, { dias, por }) {
   const vieja = await buscar(id);
   if (vieja.revocado) throw new HttpError(400, 'Esa clave está revocada. Creá una nueva.');
+  if (vieja.reemplazadaPor) throw new HttpError(409, 'Esa clave ya se renovó. Usá la nueva.');
   const nueva = await crearCredencial({ nombre: vieja.nombre, dias, por, reemplaza: id });
   vieja.vence = new Date(Math.min(Date.parse(vieja.vence), Date.now() + HORAS_SOLAPE * 3600e3)).toISOString();
   vieja.reemplazadaPor = nueva.credencial.id;

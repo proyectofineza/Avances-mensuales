@@ -279,6 +279,63 @@ assert.throws(() => ruta('alertas', { tipo: 'riesgo' }), /tipo de alerta/);
 assert.throws(() => ruta('alertas', { nivel: 'constructor' }));
 assert.throws(() => ruta('empresa', { anio: '2' }), /cuatro números/);
 for (const a of c.alertas) assert.ok(D.TIPOS_ALERTA.includes(a.tipo), a.tipo);
+// Todo lo que no es un cierre lo dice, también en las unidades y en el CSV.
+{
+  const a = ruta('resumen').empresa;
+  for (const x of [a, ...a.unidades, a.baratote, a.total_ventas, a.total_con_ingresos_fijos]) assert.equal(x.tipo_venta, 'parcial');
+  const f = fuentes(w, { published: w.cierrePrevio });
+  assert.ok(D.RUTAS.resumen.fn(D.construir(f), {}, {}).tabla.every((x) => x.tipo_venta === 'cierre'));
+  // Corte que no llegó a fin de mes, mirado al mes siguiente: parcial, no en curso.
+  assert.equal(D.RUTAS.empresa.fn(D.construir({ ...fuentes(w), hoy: '2027-01-05' }), { mes: '2026-12', unidad: 'may' }, {}).datos.meses[0].estado_mes, 'parcial');
+  assert.ok(ruta('sucursales', { estado: 'todas' }).sucursales.every((x) => x.estado && 'tipo_venta' in x));
+}
+// Cerrada a mitad del mes en curso: lo vendido, sin proyectar.
+{
+  const f = fuentes(w, { cerradas: [{ sucursal: 'LOCAL 3', fecha: '2026-12-10' }] });
+  f.diarios = { ...w.diarios, '2026-12': { filas: w.diarios['2026-12'].filas.filter((x) => x.sucursal !== 'LOCAL 3' || x.fecha <= '2026-12-10') } };
+  const x = D.RUTAS.sucursal.fn(D.construir(f), { buscar: 'local 3' }, {}).datos;
+  assert.equal(x.venta, f.diarios['2026-12'].filas.filter((y) => y.sucursal === 'LOCAL 3').reduce((t, y) => t + y.monto, 0));
+  assert.deepEqual([x.proyeccion, x.brecha, x.situacion, x.variacion_anual_pct, x.falta_para_objetivo], [null, null, null, null, null]);
+}
+// Con objetivo y sin vender en un mes cerrado: 0 en todos lados, y encabeza la caída.
+{
+  const f = fuentes(w); f.diarios = { ...w.diarios, '2026-11': { filas: w.diarios['2026-11'].filas.filter((x) => x.sucursal !== 'LOCAL 5') } };
+  const x = D.construir(f);
+  for (const q of [{ mes: '2026-11' }, { desde: '2026-11', hasta: '2026-11' }]) { const r = D.RUTAS.ranking.fn(x, { tipo: 'caida_interanual', ...q }).datos.ranking[0]; assert.deepEqual([r.sucursal, r.venta, r.variacion_anual_pct], ['LOCAL 5', 0, -100]); }
+  const s = D.RUTAS.sucursal.fn(x, { buscar: 'local 5' }, {}).datos;
+  assert.deepEqual([s.venta_mes_anterior, s.acumulado_anual.meses_sin_dato, s.historico_mensual.find((h) => h.mes === '2026-11').venta], [0, [], 0]);
+}
+// Parámetros que se pisan: error, nunca otro período.
+for (const [r, q] of [['historico', { detalle: 'diario', desde: '2025-03', hasta: '2025-03' }], ['ranking', { mes: '2026-12', desde: '2026-01', hasta: '2026-02' }], ['empresa', { anio: '2025', desde: '2026-01', hasta: '2026-02' }]]) assert.throws(() => ruta(r, q), (e) => e.status === 400);
+// Otro período no trae el mes de hoy; un año pasado tiene su acumulado; lo que no existe es null, no 0.
+{
+  const x = ruta('empresa', { anio: '2025', unidad: 'min' });
+  assert.equal(x.actual, null);
+  assert.deepEqual([x.resumen[0].acumulado_cerrado.meses, x.resumen[0].acumulado_cerrado.venta], [12, x.meses.reduce((t, m) => t + m.venta, 0)]);
+  assert.ok(ruta('empresa', { anio: '2026' }).actual);
+  const n = ruta('sucursales', { mes: '2030-01' });
+  assert.deepEqual([n.total_venta, n.total_venta_todas, n.total_objetivo], [null, null, null]);
+}
+// CSV completo; JSON dentro de lo que acepta ChatGPT aun con los topes.
+{
+  const t = D.RUTAS.sucursal.fn(c, { buscar: 'capiata 1' }, {}), y = t.tabla.at(-1);
+  assert.deepEqual([y.proyeccion, y.brecha, y.tipo_venta], [t.datos.proyeccion, t.datos.brecha, 'parcial']);
+  const al = D.RUTAS.alertas.fn(c, { limite: '1' });
+  assert.deepEqual([al.datos.mostradas, al.tabla.length], [1, al.datos.total]);
+  assert.throws(() => ruta('empresa', { desde: '2024-01', hasta: '2026-12' }), /demasiados meses/);
+  for (const [r, q] of [['historico', { limite: '300' }], ['ranking', { limite: '200' }], ['alertas', { limite: '300' }], ['empresa', { desde: '2025-01', hasta: '2026-12' }], ['empresa', { desde: '2024-01', hasta: '2026-12', unidad: 'min' }], ['sucursales', { estado: 'todas' }], ['filtros', {}]]) { const n = JSON.stringify(ruta(r, q)).length; assert.ok(n < 95e3, `${r} pesa ${n}`); }
+}
+// El esquema para ChatGPT es el que sale de las rutas actuales, y todo lo que ofrece se acepta.
+{
+  const { readFileSync } = await import('node:fs');
+  const doc = JSON.parse(readFileSync(new URL('../docs/consulta-ejecutiva.openapi.json', import.meta.url), 'utf8'));
+  for (const [p, { get: g }] of Object.entries(doc.paths)) {
+    const r = p.split('/').at(-1);
+    if (r === 'tickets') continue;
+    const fijo = r === 'sucursal' ? { buscar: 'capiata 1' } : {};
+    for (const x of g.parameters) for (const val of [...(x.schema.enum || []), ...(x.schema.maximum ? [x.schema.maximum] : [])]) ruta(r, { ...fijo, [x.name]: String(val) });
+  }
+}
 // Filtros y parámetros mal escritos: error, nunca el total.
 assert.ok(ruta('sucursales', { ciudad: 'capiata' }).sucursales.every((s) => s.ciudad === 'CAPIATÁ'));
 assert.throws(() => ruta('sucursales', { ciudad: 'ninguna' }), /No hay sucursales/);
@@ -435,6 +492,23 @@ assert.equal((await get('/api/consulta/resumen', { clave: nueva.data.token })).s
   assert.equal(r.status, 200);
   await setJSON('suc-historia', buena);
   assert.equal((await get('/api/consulta/resumen', { ci: '400' })).data.desactualizado, undefined);
+}
+// Una clave ya renovada no se renueva otra vez, y un pedido de otro subdominio no toca nada.
+{
+  const pedirClave = (body) => pedir(claves, 'POST', '/api/consulta-claves', { ci: '100', body });
+  const { data } = await pedirClave({ accion: 'crear', nombre: 'Doble' });
+  assert.equal((await pedirClave({ accion: 'renovar', id: data.credencial.id })).status, 200);
+  assert.equal((await pedirClave({ accion: 'renovar', id: data.credencial.id })).status, 409);
+  const ajeno = { method: 'POST', headers: { cookie: createSessionCookie('100').split(';')[0], 'sec-fetch-site': 'same-site' }, body: JSON.stringify({ accion: 'crear', nombre: 'Ajena' }) };
+  assert.equal((await claves(new Request('http://localhost/api/consulta-claves', ajeno), {})).status, 403);
+}
+// Reglas: lo que no se manda queda; lo inválido es un error.
+{
+  const put = (body) => pedir(consulta, 'PUT', '/api/consulta/reglas', { ci: '100', body });
+  await put({ cierres: [{ fecha: '2026-12-08', unidades: ['fgl'] }] });
+  assert.deepEqual([(await put({ fgl: { desde: '08:00', hasta: '16:00' } })).data.reglas.cierres.length], [1]);
+  for (const b of [{ fgl: { desde: '18:00', hasta: '08:00' } }, { cierres: [{ fecha: 'x', unidades: ['fgl'] }] }, { cierres: [{ fecha: '2026-12-08', unidades: ['zzz'] }] }]) assert.equal((await put(b)).status, 400);
+  await put({ fgl: { desde: '07:00', hasta: '17:00' }, cierres: [] });
 }
 // Nada personal en ninguna respuesta (ni JSON ni CSV).
 for (const p of ['resumen', 'sucursal?buscar=capiata%201', 'sucursales', 'ranking', 'empresa', 'historico', 'historico?detalle=diario', 'alertas', 'tickets', 'filtros']) {

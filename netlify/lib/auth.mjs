@@ -125,6 +125,12 @@ export function handler(fn) {
   };
 }
 
+// Rechaza un pedido que el navegador marca como venido de otro sitio o subdominio (la cookie viaja entre subdominios).
+export function mismoSitio(req) {
+  const de = req.headers.get('sec-fetch-site');
+  if (de && de !== 'same-origin' && de !== 'none') throw new HttpError(403, 'Pedido de otro sitio.');
+}
+
 export async function readBody(req) {
   try {
     return await req.json();
