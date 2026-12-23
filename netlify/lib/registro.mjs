@@ -10,10 +10,10 @@ export const DIAS_REGISTRO = 90;
 
 export function registrar(context, quien, accion, { exporta = false, detalle = '' } = {}) {
   const fecha = new Date().toISOString();
-  const persona = quien.ci ? `u${quien.ci}` : `c${quien.id}`;
+  const persona = quien.vinculo ? `v${quien.vinculo}` : quien.ci ? `u${quien.ci}` : `c${quien.id}`;
   const id = crypto.createHash('sha256').update(`${persona}|${accion}|${detalle}`).digest('hex').slice(0, 16);
   const clave = `${PREFIJO}${fecha.slice(0, 10)}/${exporta ? fecha.slice(11, 16).replace(':', '') : fecha.slice(11, 13)}-${id}`;
-  const tarea = store().setJSON(clave, { fecha, quien: quien.nombre, con: quien.ci ? 'usuario' : 'clave', accion: exporta ? 'exportación' : 'consulta', detalle: detalle || accion }, { onlyIfNew: true })
+  const tarea = store().setJSON(clave, { fecha, quien: quien.nombre, con: quien.vinculo ? 'vinculación' : quien.ci ? 'usuario' : 'clave', accion: exporta ? 'exportación' : 'consulta', detalle: detalle || accion }, { onlyIfNew: true })
     .catch((err) => console.error('No se pudo anotar la consulta', err)); // no poder anotar no impide consultar
   if (typeof context?.waitUntil === 'function') { context.waitUntil(tarea); return Promise.resolve(); }
   return tarea;

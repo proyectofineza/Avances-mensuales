@@ -275,7 +275,7 @@ export function aJson({ metadata, tablas }) {
   return JSON.stringify(out);
 }
 
-const textoDe = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? JSON.stringify(x) : x)).join(' · ') : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${textoDe(x)}`).join(', ') : v);
+export const textoDe = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? JSON.stringify(x) : x)).join(' · ') : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${textoDe(x)}`).join(', ') : v);
 const portada = ({ metadata, tablas }) => [...Object.entries(metadata).map(([dato, valor]) => ({ dato, valor: textoDe(valor) })), ...tablas.map((t) => ({ dato: `tabla ${t.id}`, valor: `${t.titulo} · ${t.filas.length} registros${t.nota ? ` · ${t.nota}` : ''}` }))];
 
 export function aExcel(x) {
@@ -285,13 +285,14 @@ export function aExcel(x) {
 export const aZip = (x) => zip([['00-metadata.csv', aCsv(portada(x))], ...x.tablas.map((t, i) => [`${String(i + 1).padStart(2, '0')}-${t.id}.csv`, aCsv(t.filas)])], new Date(x.metadata.generado));
 
 // ---- Página HTML: tablas simples, sin scripts, para leerla entera ----
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const num = new Intl.NumberFormat('es-PY', { maximumFractionDigits: 2, useGrouping: 'always' });
-const celda = (v) => (v === null || v === undefined || v === '' ? '<td>—</td>' : typeof v === 'number' ? `<td class="n">${num.format(v)}</td>` : `<td>${esc(typeof v === 'boolean' ? (v ? 'sí' : 'no') : v)}</td>`);
+export const celda = (v) => (v === null || v === undefined || v === '' ? '<td>—</td>' : typeof v === 'number' ? `<td class="n">${num.format(v)}</td>` : `<td>${esc(typeof v === 'boolean' ? (v ? 'sí' : 'no') : v)}</td>`);
+const ESTILO_FORM = `form{border:1px solid var(--b);border-radius:8px;padding:16px;margin:16px 0}form h2{margin-top:0}.f{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin-bottom:14px}label{display:block;font-weight:600}small{color:var(--s)}input,select{width:100%;padding:9px;font:inherit;color:inherit;background:var(--f);border:1px solid var(--s);border-radius:6px}button{padding:10px 16px;font:inherit;font-weight:600;color:#fff;background:#1d4ed8;border:0;border-radius:6px;cursor:pointer}button.sec{color:var(--t);background:var(--c);border:1px solid var(--s)}:focus-visible{outline:3px solid var(--a);outline-offset:2px}.mal,.bien{padding:10px 14px;border-left:4px solid #c2410c;background:var(--c);color:var(--t)}.bien{border-color:#15803d}td ul{margin:0;padding-left:16px}`;
 const ESTILO = `:root{color-scheme:light dark;--t:#172033;--s:#5b6577;--b:#d9dfe8;--f:#fff;--c:#eef2f8;--a:#1d4ed8}@media(prefers-color-scheme:dark){:root{--t:#e8ecf4;--s:#a3adbd;--b:#2d3647;--f:#0f1523;--c:#1a2233;--a:#8fb4ff}}
 *{box-sizing:border-box}body{margin:0;padding:24px;font:15px/1.5 system-ui,"Segoe UI",sans-serif;color:var(--t);background:var(--f)}main{max-width:1400px;margin:0 auto}h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:36px 0 4px;scroll-margin-top:12px}p{margin:4px 0 12px;color:var(--s);max-width:90ch}a{color:var(--a)}nav ul{columns:3 240px;padding-left:18px}
 .t{overflow-x:auto;border:1px solid var(--b);border-radius:8px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:6px 10px;border-bottom:1px solid var(--b);text-align:left;vertical-align:top}thead th{background:var(--c);white-space:nowrap}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}caption{text-align:left;padding:8px 10px;color:var(--s)}@media(max-width:600px){body{padding:16px}}`;
-const documento = (titulo, cuerpo) => `<!doctype html><html lang="es-PY"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${esc(titulo)}</title><style>${ESTILO}</style></head><body><main>${cuerpo}</main></body></html>`;
+export const documento = (titulo, cuerpo) => `<!doctype html><html lang="es-PY"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${esc(titulo)}</title><style>${ESTILO}${ESTILO_FORM}</style></head><body><main>${cuerpo}</main></body></html>`;
 
 export function aHtml(x, { mes = '' } = {}) {
   const { metadata: m } = x;
@@ -313,4 +314,7 @@ export function aHtml(x, { mes = '' } = {}) {
     <section><h2 id="metadata">Sobre estos datos</h2><div class="t"><table><tbody>${datos}</tbody></table></div></section>
     ${lista.map(tablaHtml).join('\n')}${mes ? '' : diario}`);
 }
-export const htmlError = (mensaje) => documento('Consulta ejecutiva · FINEZA', `<h1>Consulta ejecutiva</h1><p>${esc(mensaje)}</p><p><a href="/">Ingresar al portal</a></p>`);
+export const htmlError = (mensaje) => documento('Consulta ejecutiva · FINEZA', `<h1>Consulta ejecutiva</h1><p>${esc(mensaje)}</p><p><a href="/">Ingresar al portal</a> · <a href="/vincular">Vincular un asistente</a></p>`);
+
+// Página sin JavaScript ni nada de afuera. referrer-policy same-origin: con no-referrer, el navegador manda los formularios sin origen.
+export const pagina = (html, status = 200) => new Response(html, { status, headers: { 'x-content-type-options': 'nosniff', vary: 'Authorization, Cookie', 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'same-origin', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" } });

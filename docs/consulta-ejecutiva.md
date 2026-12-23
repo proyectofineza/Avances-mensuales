@@ -31,6 +31,30 @@ Dar de baja al administrador que creó una clave **no** la revoca: hay que revoc
 
 La sesión del portal dura 12 horas fijas desde el ingreso, aunque se esté usando. Por eso el asistente perdía el acceso de madrugada. La sesión de las personas no cambió. La clave de servicio solo abre `/api/consulta`: no sirve para el resto del portal, no carga datos y no maneja otras claves. El servidor guarda solo su huella (SHA-256).
 
+## Asistentes que consultan con su propio navegador (Dot)
+
+Para un asistente que no usa acciones ni encabezados sino un navegador: se vincula una vez en `https://avance.fineza.com.py/vincular` y después abre las consultas como páginas.
+
+**Vincular (una sola vez)**
+
+1. Decile al asistente: «Abrí https://avance.fineza.com.py/vincular y dejame tomar el control del navegador para ingresar».
+2. En esa página, no en el chat, escribí la clave de consulta (recomendado) o tu cédula y PIN (administrador o Solo lectura).
+3. Cuando diga «Este navegador está vinculado», devolvele el control.
+4. Pegale las instrucciones: «Para preguntas de FINEZA, entrá a https://avance.fineza.com.py/vincular, elegí la consulta por la pregunta, abrila y respondé solo con esos datos, diciendo la fecha de corte», más el texto de la sección 5.
+
+**Cómo funciona**
+
+| | |
+|---|---|
+| Qué abre | Solo `GET /api/consulta/*`, con los mismos permisos que la clave. Un administrador vinculado también queda en solo lectura. |
+| Páginas | `?formato=html` en cualquier consulta: datos, filtros y significado de cada campo, sin JavaScript. `?formato=json` trae lo mismo en JSON. |
+| Cookie | `HttpOnly`, `Secure`, `SameSite=Lax`, propia de ese navegador. Lleva un código al azar, nunca la clave ni el PIN; el servidor guarda solo su huella. |
+| Vence | A los 60 días sin usarse; cada uso corre ese plazo. Como máximo, cuando vence la clave (o a los 90 días si fue con usuario). |
+| Se corta en el acto | Al desvincular (en la página o en Consulta ejecutiva → Navegadores vinculados), al revocar la clave, o al desactivar al usuario o cambiarle el rol o el PIN. |
+| Al renovar la clave | Hay 24 horas para vincular de nuevo con la clave nueva. |
+
+Conviene una clave por persona: así se corta una sin tocar las demás y el registro dice quién consultó. Quien tenga acceso a ese asistente ve estos datos.
+
 ## Exportar todo junto o verlo en una página
 
 En **Consulta ejecutiva**, arriba:

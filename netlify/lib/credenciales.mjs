@@ -5,7 +5,7 @@
 //   consulta-uso/<id>      → { ultimoUso }
 // La clave (fza_<id>_<secreto>) se muestra una sola vez al crearla; se guarda solo su SHA-256. Alcanza con
 // SHA-256 (sin scrypt) porque el secreto son 256 bits al azar: no se puede adivinar por fuerza bruta.
-// Solo la acepta /api/consulta, por el encabezado Authorization: Bearer. Nunca por la dirección (quedaría en
+// Solo la aceptan /api/consulta, por el encabezado Authorization: Bearer, y el formulario de /vincular. Nunca por la dirección (quedaría en
 // registros e historiales), y ninguna otra función del portal la mira.
 import crypto from 'node:crypto';
 import { getJSON, setJSON, store } from './store.mjs';
@@ -98,10 +98,17 @@ export async function renovarCredencial(id, { dias, por }) {
   return nueva;
 }
 
+// Credencial todavía activa por su id (sin el secreto): para comprobar en cada pedido la vinculación que nació de ella.
+export async function credencialActiva(id) {
+  const c = await leer(id);
+  return c && estadoCredencial(c) === 'activa' ? c : null;
+}
+
 // Credencial válida del encabezado Authorization, o error 401. Mismo mensaje para todos los rechazos.
-export async function requireCredencial(req) {
+export const requireCredencial = (req) => comprobarClave(/^Bearer\s+(\S+)\s*$/i.exec(req.headers.get('authorization') || '')?.[1]);
+export async function comprobarClave(token) {
   const rechazo = new HttpError(401, 'Clave de acceso inválida, vencida o revocada.');
-  const m = TOKEN_RE.exec(/^Bearer\s+(\S+)\s*$/i.exec(req.headers.get('authorization') || '')?.[1] || '');
+  const m = TOKEN_RE.exec(String(token || '').trim());
   if (!m) throw rechazo;
   const c = await leer(m[1]);
   if (!c) throw rechazo;

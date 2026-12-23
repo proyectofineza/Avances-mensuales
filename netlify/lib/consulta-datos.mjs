@@ -895,7 +895,7 @@ export function validarParametros(recurso, q, rutas = RUTAS) {
   const ok = [...rutas[recurso].params, 'formato'];
   const mal = Object.keys(q).filter((k) => !ok.includes(k));
   if (mal.length) throw new HttpError(400, `Parámetro no reconocido: ${mal.map((x) => x.slice(0, 30)).join(', ')}. Esta consulta acepta: ${ok.join(', ')}.`);
-  if (q.formato && !['json', 'csv'].includes(q.formato)) throw new HttpError(400, 'El formato puede ser json o csv.');
+  if (q.formato && !['json', 'csv', 'html'].includes(q.formato)) throw new HttpError(400, 'El formato puede ser json, html o csv.');
   if (q.desde || q.hasta) {
     if (q.mes || q.anio) throw new HttpError(400, 'Usá "desde" y "hasta", o "mes" / "anio", pero no juntos.');
     if (q.detalle === 'diario') throw new HttpError(400, 'El detalle diario es de un solo mes: indicá "mes" en lugar de "desde" y "hasta".');

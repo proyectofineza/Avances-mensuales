@@ -4,13 +4,17 @@
 // GET /api/consulta/exportar       → todo junto en un archivo: modo=resumen|completo, formato=json|xlsx|csv (ZIP con un CSV por tabla)
 // GET /api/consulta/ver            → lo mismo en una página HTML: modo=resumen|completo, o mes=AAAA-MM (ventas diarias)
 // GET /api/consulta/registro       → quién consultó y exportó (solo admin, con su sesión)
-// Entra un usuario del portal (admin o solo lectura) con su sesión, o una clave de servicio en Authorization: Bearer.
+// Entra un usuario del portal (admin o solo lectura) con su sesión, una clave de servicio en Authorization: Bearer, o
+// un navegador vinculado en /vincular (lib/vinculos.mjs), siempre como solo lectura.
+// formato=html muestra cualquier consulta en una página sin JavaScript (lib/consulta-html.mjs).
 // PUT /api/consulta/reglas (solo admin, con su sesión) → horario de Fineglass y feriados o cierres por unidad
 import { handler, json, readBody, requireUser, HttpError } from '../lib/auth.mjs';
 import { getJSON, setJSON, store } from '../lib/store.mjs';
 import { requireCredencial } from '../lib/credenciales.mjs';
 import { consolidado } from '../lib/consulta.mjs';
-import { MODOS, aExcel, aHtml, aJson, aZip, armar, htmlError } from '../lib/consulta-exportar.mjs';
+import { MODOS, aExcel, aHtml, aJson, aZip, armar, htmlError, pagina } from '../lib/consulta-exportar.mjs';
+import { paginaConsulta, paginaError } from '../lib/consulta-html.mjs';
+import { leerVinculo } from '../lib/vinculos.mjs';
 import { leerRegistro, registrar } from '../lib/registro.mjs';
 import { leerConfig, todosLosTickets } from '../lib/tickets.mjs';
 import { RUTAS, aCsv, consultaTickets, mesPedido, reglasDe, validarParametros, buscarSucursal } from '../lib/consulta-datos.mjs';
@@ -21,7 +25,16 @@ import { mensualTodas } from '../lib/sucursal-acceso.mjs';
 const SEGURIDAD = { 'x-content-type-options': 'nosniff', vary: 'Authorization, Cookie' };
 
 // Si viene el encabezado Authorization vale solo esa clave: una clave mala nunca cae en la sesión.
-const autorizar = (req) => (req.headers.has('authorization') ? requireCredencial(req) : requireUser(req, ['admin', 'lectura']));
+// Sin él, manda la sesión del portal; si no hay o venció, la vinculación. Una sesión sin permiso (403) no se saltea.
+async function autorizar(req) {
+  if (req.headers.has('authorization')) return requireCredencial(req);
+  try { return await requireUser(req, ['admin', 'lectura']); } catch (err) {
+    if (err.status !== 401) throw err;
+    const v = await leerVinculo(req);
+    if (v) return v;
+    throw new HttpError(401, 'Sin autorización. Ingresá al portal, o vinculá este navegador en /vincular.');
+  }
+}
 
 // Las tablas juntas, todas de la misma versión: si se publica algo mientras se leen las ventas diarias, se empieza de nuevo.
 async function juntar(opciones, meses) {
@@ -72,7 +85,6 @@ async function exportar(q) {
 }
 const mesesDe = (modo) => (c) => { const l = Object.keys(c.dia_semana); return modo === 'completo' ? l : l.filter((m) => m === c.mes_sucursales); };
 
-const pagina = (html, status = 200) => new Response(html, { status, headers: { ...SEGURIDAD, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
 async function ver(req, q, context) {
   try {
     const quien = await autorizar(req);
@@ -93,7 +105,20 @@ async function ver(req, q, context) {
 
 export default handler(async (req, context) => {
   const url = new URL(req.url);
-  const recurso = context?.params?.recurso || url.pathname.replace(/^\/api\/consulta\/?/, '');
+  if (req.method !== 'GET' || url.searchParams.get('formato')?.trim() !== 'html') return consultar(req, context);
+  const recurso = recursoDe(url, context);
+  const q = parametrosDe(url);
+  try { return await consultar(req, context); } catch (err) {
+    if (!(err instanceof HttpError)) throw err;
+    return pagina(paginaError(recurso, q, err.message, err.status), err.status);
+  }
+});
+const recursoDe = (url, context) => context?.params?.recurso || url.pathname.replace(/^\/api\/consulta\/?/, '');
+const parametrosDe = (url) => Object.fromEntries([...url.searchParams].map(([k, v]) => [k, v.trim()]).filter(([, v]) => v !== ''));
+
+async function consultar(req, context) {
+  const url = new URL(req.url);
+  const recurso = recursoDe(url, context);
 
   if (req.method === 'PUT' && recurso === 'reglas') {
     await requireUser(req, ['admin']);
@@ -102,7 +127,7 @@ export default handler(async (req, context) => {
     return json({ reglas });
   }
   if (req.method !== 'GET') throw new HttpError(405, 'Esta consulta es de solo lectura.');
-  const q = Object.fromEntries([...url.searchParams].map(([k, v]) => [k, v.trim()]).filter(([, v]) => v !== ''));
+  const q = parametrosDe(url);
   if (recurso === 'ver') return ver(req, q, context);
   if (recurso === 'registro') { await requireUser(req, ['admin']); return json({ registro: await leerRegistro() }); }
   const quien = await autorizar(req);
@@ -155,7 +180,10 @@ export default handler(async (req, context) => {
       headers: { ...SEGURIDAD, 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="consulta-${recurso}.csv"` },
     });
   }
-  return json({ ...base, datos: r.datos }, r.estado || 200, SEGURIDAD);
-});
+  const respuesta = { ...base, datos: r.datos };
+  if (q.formato === 'html') return pagina(paginaConsulta(recurso, q, respuesta), r.estado || 200);
+  if (q.formato === 'json') return new Response(JSON.stringify(respuesta, null, 2), { status: r.estado || 200, headers: { ...SEGURIDAD, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  return json(respuesta, r.estado || 200, SEGURIDAD);
+}
 
 export const config = { path: ['/api/consulta', '/api/consulta/:recurso'] };

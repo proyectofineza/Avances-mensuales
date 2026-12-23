@@ -551,6 +551,50 @@ try {
     assert.equal(await estado(), 401);
     adm.errores.length = 0; // el 401 esperado
   });
+  await prueba(adm, 'admin · vincular el navegador del asistente, consultar y desvincular', async () => {
+    await irA(adm, '#consulta');
+    await adm.quieta();
+    await adm.eval(`(() => { document.getElementById('ce-clave-nombre').value = 'Asistente Dot'; document.querySelector('#ce-clave-form button').click(); })()`);
+    await adm.quieta();
+    const clave = await textoDe(adm, '#ce-clave-valor');
+    const cruda = (cookie) => fetch(`${servidor.url}/api/consulta/dashboard`, { headers: { cookie } }).then((r) => r.status);
+    await adm.eval(`fetch('/api/logout', { method: 'POST' }).then((r) => r.text())`);
+    // El formulario común del navegador, sin JavaScript de la página, en computadora y en celular.
+    await adm.ir(`${servidor.url}/vincular`);
+    assert.match(await textoDe(adm, 'h1'), /Vincular este navegador/);
+    const esperar = async (re) => { const fin = Date.now() + 8000; let t = ''; while (Date.now() < fin) { try { t = await textoDe(adm, 'main'); if (re.test(t)) return t; } catch { /* está cambiando de página */ } await new Promise((ok) => setTimeout(ok, 100)); } throw new Error(`no apareció ${re}: ${t.slice(0, 200)}`); };
+    await adm.eval(`(() => { document.getElementById('clave').value = 'fza_mala'; document.querySelector('form button').click(); })()`);
+    await esperar(/inválida, vencida o revocada/);
+    await adm.eval(`(() => { document.getElementById('clave').value = ${JSON.stringify(clave)}; document.querySelector('form button').click(); })()`);
+    await esperar(/está vinculado como «Asistente Dot»/);
+    assert.equal(await adm.eval('location.pathname + location.search'), '/vincular');
+    assert.equal(await adm.eval('document.cookie'), '', 'la cookie no se ve desde la página');
+    // Se abre una consulta desde la lista y se filtra con su formulario.
+    await adm.eval(`document.querySelector('a[href^="/api/consulta/cierre?"]').click()`);
+    await esperar(/qué es/i);
+    assert.match(await textoDe(adm, 'h1'), /^cierre$/);
+    for (const r of ['dashboard', 'cierre', 'lupa', 'tickets', 'catalogo']) {
+      await adm.ir(`${servidor.url}/api/consulta/${r}?formato=html`);
+      for (const [w, h] of [[390, 800], [1366, 900]]) { await adm.tamano(w, h); assert.ok(await anchoSobra(adm) <= 1, `${r} se sale de ancho en ${w}`); }
+    }
+    await adm.ir(`${servidor.url}/api/dashboard`);
+    assert.match(await textoDe(adm, 'body'), /Sesión vencida/, 'no abre el resto del portal');
+    adm.errores.length = 0; // los 401 esperados
+    await ingresar(adm, 'admin');
+    await adm.ir(`${servidor.url}/app.html#consulta`);
+    await adm.quieta();
+    assert.match(await textoDe(adm, '#ce-admin'), /Navegadores vinculados[\s\S]*Asistente Dot/);
+    await adm.eval(`(() => { window.confirm = () => true; document.querySelector('[data-ce-clave="desvincular"]').click(); })()`);
+    await adm.quieta();
+    assert.match(await textoDe(adm, '#ce-clave-msg'), /Navegador desvinculado/);
+    await adm.eval(`fetch('/api/logout', { method: 'POST' }).then((r) => r.text())`);
+    await adm.ir(`${servidor.url}/vincular`);
+    assert.match(await textoDe(adm, 'h1'), /Vincular este navegador/);
+    assert.equal(await cruda(''), 401);
+    await ingresar(adm, 'admin');
+    await adm.ir(`${servidor.url}/app.html#consulta`);
+    adm.errores.length = 0;
+  });
   await prueba(adm, 'admin · feriados de Fineglass en Cargar ventas', async () => {
     await irA(adm, '#ventas');
     const poner = (f) => adm.eval(`(() => { const x = document.getElementById('corte'); x.value = '${f}'; x.dispatchEvent(new Event('change', { bubbles: true })); })()`);

@@ -247,9 +247,10 @@ function ticketsHtml(r) {
 
 // ---------- Administración: claves del asistente y reglas operativas ----------
 
-let claves = [], registro = [];
+let claves = [], vinculaciones = [], registro = [];
+const ESTADO_VINCULO = { activa: 'activo', vencida: 'vencido', revocada: 'desvinculado', 'sin clave': 'clave vencida o revocada', 'sin usuario': 'usuario sin acceso' };
 async function pintarAdmin() {
-  try { const [a, b] = await Promise.all([API.getClaves(), API.getRegistroConsulta().catch(() => ({ registro: [] }))]); claves = a.claves; registro = b.registro; } catch (err) { handleError(err, $('ce-msg')); return; }
+  try { const [a, b] = await Promise.all([API.getClaves(), API.getRegistroConsulta().catch(() => ({ registro: [] }))]); claves = a.claves; vinculaciones = a.vinculaciones; registro = b.registro; } catch (err) { handleError(err, $('ce-msg')); return; }
   const est = { activa: 'ok', vencida: 'warn', revocada: 'off' };
   const rg = opciones.reglas;
   const uns = opciones.unidades.filter((u) => ['may', 'min', 'fgl', 'fbt'].includes(u.id));
@@ -264,6 +265,10 @@ async function pintarAdmin() {
       <div class="alert form-msg" id="ce-clave-msg" hidden></div>
       ${tabla('Claves de acceso', [['Nombre', (x) => esc(x.nombre)], ['Estado', (x) => `<span class="chip ${est[x.estado]}">${esc(x.estado)}</span>`], ['Creada', (x) => `${fmtFechaHora(x.creado)} por ${esc(x.por)}`], ['Vence', (x) => fmtFechaHora(x.vence)], ['Último uso', (x) => fmtFechaHora(x.ultimoUso) || 'Sin usar'],
         ['Acciones', (x) => (x.estado === 'revocada' ? '' : `${x.reemplazadaPor ? '' : `<button class="btn btn-sm" type="button" data-ce-clave="renovar" data-id="${esc(x.id)}">Renovar</button> `}<button class="btn btn-sm btn-danger" type="button" data-ce-clave="revocar" data-id="${esc(x.id)}">Revocar</button>`)]], claves, 'Todavía no hay claves.')}
+      <h3 style="margin-top:20px">Navegadores vinculados</h3>
+      <p class="muted small">Para asistentes que consultan con su propio navegador. Se vinculan una sola vez en <a href="/vincular" target="_blank" rel="noopener">${esc(location.host)}/vincular</a>. Si revocás la clave con la que se vincularon, también dejan de tener acceso.</p>
+      ${tabla('Navegadores vinculados', [['Nombre', (x) => esc(x.nombre)], ['Con', (x) => (x.con === 'clave' ? 'Clave' : 'Usuario')], ['Estado', (x) => `<span class="chip ${x.estado === 'activa' ? 'ok' : 'off'}">${esc(ESTADO_VINCULO[x.estado])}</span>`], ['Vinculado', (x) => fmtFechaHora(x.creado)], ['Vence', (x) => fmtFechaHora(x.vence)], ['Último uso', (x) => fmtFechaHora(x.ultimoUso) || 'Sin usar'],
+        ['Acciones', (x) => (x.estado === 'activa' ? `<button class="btn btn-sm btn-danger" type="button" data-ce-clave="desvincular" data-id="${esc(x.id)}">Desvincular</button>` : '')]], vinculaciones, 'Todavía no hay navegadores vinculados.')}
     </section>
     <section class="card" aria-labelledby="ce-reglas-t">
       <div class="card-head"><div><h2 id="ce-reglas-t">Días operativos</h2><p class="muted small">Sirven para avisar cuando los días del portal no coinciden. No cambian la proyección: los feriados de Fineglass que sí la cambian se cargan en Cargar ventas.</p></div></div>
@@ -275,7 +280,7 @@ async function pintarAdmin() {
     </section>
     <section class="card" id="ce-registro" aria-labelledby="ce-registro-t">
       <div class="card-head"><div><h2 id="ce-registro-t">Consultas y exportaciones</h2><p class="muted small">Quién usó esta información. Cada exportación se anota; las consultas repetidas, una vez por hora. Se guarda 90 días.</p></div></div>
-      ${tabla('Registro de consultas y exportaciones', [['Fecha', (x) => fmtFechaHora(x.fecha)], ['Quién', (x) => `${esc(x.quien)}${x.con === 'clave' ? ' <span class="chip off">Clave</span>' : ''}`], ['Qué hizo', (x) => (x.accion === 'exportación' ? '<b>Exportó</b>' : 'Consultó')], ['Detalle', (x) => esc(x.detalle)]], registro, 'Todavía no hay movimientos.')}
+      ${tabla('Registro de consultas y exportaciones', [['Fecha', (x) => fmtFechaHora(x.fecha)], ['Quién', (x) => `${esc(x.quien)}${x.con === 'usuario' ? '' : ` <span class="chip off">${x.con === 'clave' ? 'Clave' : 'Vinculado'}</span>`}`], ['Qué hizo', (x) => (x.accion === 'exportación' ? '<b>Exportó</b>' : 'Consultó')], ['Detalle', (x) => esc(x.detalle)]], registro, 'Todavía no hay movimientos.')}
     </section>`;
 }
 
@@ -321,5 +326,6 @@ async function onAdmin(e) {
   if (accion === 'ocultar') { claveNueva = null; return pintarAdmin(); }
   const nombre = claves.find((x) => x.id === id)?.nombre;
   if (accion === 'revocar' && !window.confirm(`¿Revocar la clave "${nombre}"? El asistente que la use deja de tener acceso en el acto.`)) return undefined;
-  return accionClave({ accion, id }, accion === 'renovar' ? 'Clave renovada: la anterior sirve hasta 24 horas más.' : 'Clave revocada.');
+  if (accion === 'desvincular' && !window.confirm('¿Desvincular ese navegador? Deja de tener acceso en el acto.')) return undefined;
+  return accionClave({ accion, id }, accion === 'desvincular' ? 'Navegador desvinculado.' : accion === 'renovar' ? 'Clave renovada: la anterior sirve hasta 24 horas más. Los navegadores vinculados con ella hay que vincularlos de nuevo con la nueva.' : 'Clave revocada.');
 }

@@ -28,7 +28,7 @@ function sign(data) {
 }
 
 // Marca del PIN dentro de la sesión: al cambiar el PIN deja de coincidir y las sesiones abiertas se cierran.
-const marcaPin = (user) => crypto.createHash('sha256').update(`sesion|${user.pinSalt}`).digest('base64url').slice(0, 12);
+export const marcaPin = (user) => crypto.createHash('sha256').update(`sesion|${user.pinSalt}`).digest('base64url').slice(0, 12);
 
 export function createSessionCookie(user) {
   const payload = Buffer.from(JSON.stringify({ ci: user.ci, v: marcaPin(user), exp: Date.now() + SESSION_HOURS * 3600e3 })).toString('base64url');

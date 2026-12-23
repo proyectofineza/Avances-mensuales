@@ -127,8 +127,8 @@ export async function arrancarServidor() {
   const servidor = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
-      if (url.pathname.startsWith('/api/')) {
-        const ruta = rutas.find((r) => r.re.test(url.pathname));
+      const ruta = rutas.find((r) => r.re.test(url.pathname));
+      if (ruta || url.pathname.startsWith('/api/')) {
         if (!ruta) { res.statusCode = 404; res.end('{}'); return; }
         const params = url.pathname.match(ruta.re).groups || {};
         const chunks = [];
@@ -136,7 +136,7 @@ export async function arrancarServidor() {
         const body = ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks);
         const r = await ruta.fn(new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers: req.headers, body }), { params, ip: '127.0.0.1' });
         res.statusCode = r.status;
-        r.headers.forEach((v, k) => res.setHeader(k, k === 'set-cookie' ? v.replace(/; Secure/gi, '') : v));
+        r.headers.forEach((v, k) => res.setHeader(k, k === 'set-cookie' ? (v.startsWith('__Host-') ? v : v.replace(/; Secure/gi, '')) : v));
         res.end(Buffer.from(await r.arrayBuffer()));
         return;
       }
