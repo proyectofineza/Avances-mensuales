@@ -591,7 +591,7 @@ try {
   await prueba(lec, 'solo lectura · Consulta ejecutiva con tablas, filtros y exportación', async () => {
     await irA(lec, '#consulta');
     await lec.quieta();
-    assert.deepEqual(await lec.eval(`['empresa', 'ranking', 'sucursales', 'alertas', 'tickets'].filter((x) => !document.querySelector('#ce-' + x + ' table caption'))`), []);
+    assert.deepEqual(await lec.eval(`['empresa', 'analisis', 'ranking', 'sucursales', 'historico', 'alertas', 'tickets'].filter((x) => !document.querySelector('#ce-' + x + ' table caption'))`), []);
     assert.match(await textoDe(lec, '#ce-sub'), /Publicación/);
     assert.equal(await visible(lec, '#ce-admin'), false, 'las claves son solo del administrador');
     await lec.eval(`(() => { const i = document.getElementById('ce-buscar'); i.value = 'capiata 1'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -601,6 +601,23 @@ try {
     await lec.quieta();
     assert.deepEqual(await lec.eval(`[...new Set([...document.querySelectorAll('#ce-sucursales tbody tr td:nth-child(2)')].map((x) => x.textContent))]`), ['LUQUE']);
     assert.equal(await lec.eval(`fetch(document.querySelector('#ce-sucursales a').href).then((r) => r.status + r.headers.get('content-type'))`), '200text/csv; charset=utf-8');
+  });
+  await prueba(lec, 'solo lectura · exporta los datos para IA y abre la página', async () => {
+    await lec.eval(`(() => { window.__bajado = null; const o = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__bajado = this.download; else o.call(this); }; document.getElementById('ce-exp-formato').value = 'xlsx'; document.getElementById('ce-exportar').click(); })()`);
+    await lec.quieta();
+    assert.match(await lec.eval('window.__bajado'), /^fineza-resumen-.*\.xlsx$/);
+    assert.match(await textoDe(lec, '#ce-exp-msg'), /Listo/);
+    assert.equal(await lec.eval(`fetch(document.getElementById('ce-ver').href).then((r) => r.text()).then((t) => new DOMParser().parseFromString(t, 'text/html').querySelectorAll('table thead').length > 10)`), true);
+  });
+  await prueba(lec, 'solo lectura · período desde y hasta', async () => {
+    await lec.eval(`(() => { document.getElementById('ce-buscar').value = ''; for (const [id, v] of [['ce-buscar', ''], ['ce-ciudad', '']]) { const x = document.getElementById(id); x.value = v; x.dispatchEvent(new Event('change', { bubbles: true })); } const s = document.getElementById('ce-mes'); s.value = 'rango'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await lec.quieta();
+    assert.ok(await visible(lec, '#ce-desde'));
+    assert.deepEqual(await lec.eval(`['empresa', 'analisis', 'sucursales', 'historico'].filter((x) => !document.querySelector('#ce-' + x + ' table caption'))`), []);
+    assert.match(await textoDe(lec, '#ce-ranking'), /Ninguna tiene todos los datos/, 'sin año anterior lo explica');
+    await lec.eval(`(() => { const s = document.getElementById('ce-tipo'); s.value = 'ventas'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await lec.quieta();
+    assert.ok(await lec.eval(`!!document.querySelector('#ce-ranking table caption')`));
   });
   await prueba(lec, 'solo lectura celular · Consulta ejecutiva sin desborde', async () => {
     await lec.tamano(375, 812, true);

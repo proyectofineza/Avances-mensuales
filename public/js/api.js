@@ -38,6 +38,13 @@ export const rutaConsulta = (recurso, params = {}) => {
   return `consulta/${recurso}${q ? `?${q}` : ''}`;
 };
 export const getConsulta = (recurso, params) => api('GET', rutaConsulta(recurso, params));
+export const getRegistroConsulta = () => api('GET', 'consulta/registro');
+// Baja la exportación completa: { nombre, blob }. Va por fetch para poder avisar si algo falla.
+export async function exportarConsulta(params) {
+  const res = await fetch(`/api/${rutaConsulta('exportar', params)}`, { credentials: 'same-origin', cache: 'no-store' });
+  if (!res.ok) throw Object.assign(new Error((await res.json().catch(() => null))?.error || 'No se pudo exportar. Probá de nuevo.'), { status: res.status });
+  return { nombre: /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')?.[1] || `fineza-datos.${params.formato}`, blob: await res.blob() };
+}
 export const guardarReglas = (reglas) => api('PUT', 'consulta/reglas', reglas);
 export const getClaves = () => api('GET', 'consulta-claves');
 export const accionClave = (datos) => api('POST', 'consulta-claves', datos);

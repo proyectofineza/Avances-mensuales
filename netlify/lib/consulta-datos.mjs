@@ -6,14 +6,15 @@
 import { HttpError } from './auth.mjs';
 import { conComparativa } from './meses.mjs';
 import {
-  UNIDADES, IDS, PESOS_MINORISTA, calcularReporte, esUltimoDiaDelMes, fmtFecha, estado, mapaEspeciales, parseCorte, sumaFijos,
+  UNIDADES, IDS, PESOS_MINORISTA, calcularReporte, esUltimoDiaDelMes, fmtFecha, estado, mapaEspeciales, parseCorte, sumaFijos, fraccionPonderada,
 } from '../../public/js/calc.js';
 import { NO_MINORISTA, normalizarSucursal, resumirMes, ultimoDiaCompleto, avanceSucursales, alertasSucursales, bajoLaLupa, zonaSugerida } from '../../public/js/sucursales.js';
 import { mesPrevio, mesAnioAnterior, SIN_SUPERVISOR } from '../../public/js/reportes.js';
 import { VISTAS_UNIDAD, valorUnidad, resumenAnual, metaAnual } from '../../public/js/anual.js';
+import { consultaAnalisis, tendencia } from './consulta-analisis.mjs';
 import { PRIORIDADES, ESTADOS, estaAbierto, estaVencido } from '../../public/js/tickets.js';
 
-export const ESQUEMA = 1;
+export const ESQUEMA = 2;
 const SIN_CIUDAD = 'SIN CIUDAD';
 const DIAS_SIN_CARGA_MAX = 3; // con más días sin cargar, un mes pasado no se toma como cierre (hasta 3 pueden ser feriados)
 const MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -22,13 +23,13 @@ const MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 // igual y queda una alerta para que un administrador las marque.
 export const CERRADAS_INFORMADAS = ['BARRIO OBRERO'];
 
-const pct = (v) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 10000) / 100);
+export const pct = (v) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v * 10000) / 100);
 const entero = (v) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.round(v));
 const variacion = (a, b) => (a !== null && a !== undefined && b > 0 ? a / b - 1 : null);
 const diasDe = (mes) => new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0)).getUTCDate();
 const finDe = (mes) => `${mes}-${String(diasDe(mes)).padStart(2, '0')}`;
 const sumarMes = (mes, n) => new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)) - 1 + n, 1)).toISOString().slice(0, 7);
-const rango = (a, b) => { const out = []; for (let m = a; m <= b && out.length < 240; m = sumarMes(m, 1)) out.push(m); return out; };
+export const rango = (a, b) => { const out = []; for (let m = a; m <= b && out.length < 240; m = sumarMes(m, 1)) out.push(m); return out; };
 export const plano = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 // ---- Reglas operativas (blob consulta-reglas): horario de Fineglass y feriados o cierres por unidad ----
@@ -166,6 +167,13 @@ export function construir(f) {
     meses[m] = info;
   }
   const inicio = Object.keys(meses).sort()[0] || null;
+  // Total por día de la semana de cada mes, solo con días completos.
+  const dia_semana = {};
+  for (const [m, res] of Object.entries(resumenes)) {
+    const l = Array.from({ length: 7 }, () => ({ venta: 0, dias: 0 }));
+    for (const d of res.dias) if (d.fecha <= meses[m].corte_diario && d.monto > 0) { const x = l[new Date(`${d.fecha}T12:00:00Z`).getUTCDay()]; x.venta += d.monto; x.dias++; }
+    dia_semana[m] = l;
+  }
 
   // Objetivos: una cerrada conserva los de antes de su cierre y no tiene los de después.
   const objetivos = new Map([...nombres].map((n) => [n, {}]));
@@ -205,7 +213,7 @@ export function construir(f) {
       id, nombre, estado: est, fecha_cierre: cerradas.get(nombre) || null, canal: 'Minorista',
       ciudad: m?.zona || (hayCiudades ? SIN_CIUDAD : zonaSugerida(nombre)), ciudad_derivada: !m?.zona && !hayCiudades,
       supervisor: supervisores.get(plano(sup)), nueva, primer_mes: primero, ultimo_mes: ultimo,
-      ventas: v, objetivos: objetivos.get(nombre), proyecciones: proyecciones.get(nombre), abiertos: abiertos.get(nombre),
+      dia: diaDe(resumenes[mesRef], nombre, meses[mesRef]?.corte_diario), ventas: v, objetivos: objetivos.get(nombre), proyecciones: proyecciones.get(nombre), abiertos: abiertos.get(nombre),
     };
   });
 
@@ -228,13 +236,56 @@ export function construir(f) {
   const c = {
     esquema: ESQUEMA, hoy: f.hoy, mes_en_curso: mesHoy, mes_sucursales: mesRef, inicio_sucursales: inicio,
     publicado_en: f.published?.publicadoEn || null, corte_empresa: f.published?.corte || null, corte_sucursales: mesRef ? meses[mesRef].corte : null,
-    reglas, meses, empresa, sucursales, alertas: [],
+    reglas, meses, dia_semana, conciliacion: conciliar(f.published, resumenes[mesRef], mesRef, f.histories?.[mesRef]), empresa, sucursales, alertas: [],
   };
   c.alertas = [...alertas, ...alertasDe(c, resumenes[mesRef], f)].map((a) => {
     const s = a.sucursal ? sucursales.find((x) => x.nombre === a.sucursal) : null;
     return { tipo: a.tipo, nivel: a.nivel, sucursal_id: s?.id || null, sucursal: s?.nombre || null, unidad: a.unidad || null, detalle: a.detalle };
   });
   return c;
+}
+
+// La venta día por día de una sucursal en el mes de referencia, hasta el último día completo.
+function diaDe(res, nombre, corte) {
+  const s = res?.sucursales.find((x) => x.sucursal === nombre);
+  if (!res || !corte) return null;
+  const fechas = res.dias.map((d) => d.fecha).filter((x) => x <= corte);
+  const con = fechas.map((fecha) => ({ fecha, venta: s?.dias[fecha] || 0 }));
+  const pos = con.filter((x) => x.venta > 0);
+  const extremo = (f) => (pos.length ? pos.reduce((a, x) => (f(x.venta, a.venta) ? x : a)) : null);
+  const mejor = extremo((a, b) => a > b), peor = extremo((a, b) => a < b);
+  return {
+    dia: corte, venta_dia: con.at(-1)?.venta ?? null, venta_dia_anterior: con.at(-2)?.venta ?? null, dias_operados: con.length, dias_con_venta: pos.length, dias_sin_venta: con.length - pos.length,
+    venta_diaria_promedio: con.length ? Math.round(con.reduce((t, x) => t + x.venta, 0) / con.length) : null,
+    mejor_dia: mejor?.fecha ?? null, mejor_dia_venta: mejor?.venta ?? null, peor_dia: peor?.fecha ?? null, peor_dia_venta: peor?.venta ?? null, ultima_fecha_con_venta: pos.at(-1)?.fecha ?? null,
+  };
+}
+
+// Por qué la proyección de Minorista del Dashboard y la del gráfico de Sucursales no dan igual: se pasa de una a la
+// otra cambiando una cosa por vez. Las dos usan el mismo objetivo y los mismos pesos por día.
+function conciliar(pub, res, mes, publicaciones) {
+  const objetivo = Number(pub?.obj?.min) || 0;
+  if (!res || !pub?.corte?.startsWith(mes) || !objetivo) return null;
+  const r = calcularReporte(pub).unidades.min;
+  const frac = (f) => fraccionPonderada(f, pub.pesos || PESOS_MINORISTA, pub.especiales || []) || 0;
+  const hasta = ultimoDiaCompleto(res.dias).fecha;
+  const suma = (f) => res.dias.filter((d) => d.fecha <= f).reduce((t, d) => t + d.monto, 0);
+  const proy = (venta, f) => (frac(f) > 0 ? venta / frac(f) : venta) / objetivo;
+  // Las ventas se comparan a la misma fecha. Si las sucursales están cargadas hasta antes del corte publicado, se usa lo
+  // que estaba publicado a esa fecha; si no hay, las dos causas quedan juntas.
+  const cargado = res.dias.at(-1).fecha;
+  const atrasada = cargado < pub.corte;
+  const enEsaFecha = atrasada ? (publicaciones || []).find((h) => h.corte === hasta) : null;
+  const inicio = r.proyeccionPct, ponderada = proy(r.real, pub.corte), fin = proy(suma(hasta), hasta);
+  const medio = !atrasada ? proy(suma(pub.corte), pub.corte) : enEsaFecha ? proy(Number(enEsaFecha.real?.min) || 0, hasta) : null;
+  const causa = (de, a, que) => ({ causa: que, puntos: Math.round((a - de) * 10000) / 100 });
+  const textoFecha = `Fecha de corte distinta: ${pub.corte} en el Dashboard y ${hasta} en Sucursales`, textoVenta = (f) => `Venta distinta a la misma fecha (${f}): lo publicado contra la suma de sucursales`;
+  const resto = medio === null ? [causa(ponderada, fin, `${textoFecha}. Puede incluir también ventas distintas: no hay una publicación con ese corte para separarlo`)]
+    : atrasada ? [causa(ponderada, medio, textoFecha), causa(medio, fin, textoVenta(hasta))] : [causa(ponderada, medio, textoVenta(pub.corte)), causa(medio, fin, textoFecha)];
+  return {
+    mes, objetivo, dashboard: { corte: pub.corte, venta: r.real, proyeccion_pct: pct(inicio) }, sucursales: { corte: hasta, venta: suma(hasta), proyeccion_pct: pct(fin) }, diferencia_puntos: Math.round((fin - inicio) * 10000) / 100,
+    causas: [causa(inicio, ponderada, 'Días cargados a mano en Cargar ventas (el Dashboard proyecta con esos días y no con el peso de cada día)'), ...resto],
+  };
 }
 
 const RANGO_NIVEL = { alto: 0, medio: 1, bajo: 2 };
@@ -289,7 +340,7 @@ function alertasDe(c, res, f) {
 
 // ---- Una sucursal en un mes ----
 
-const estadoMes = (c, s, m) => (!c.meses[m] ? 'sin_datos' : s.abiertos[m] || 'cerrado');
+export const estadoMes = (c, s, m) => (!c.meses[m] ? 'sin_datos' : s.abiertos[m] || 'cerrado');
 
 // Valor con el que se compara un mes: la venta real si cerró; si no, la proyección (nunca la venta parcial).
 function valorMes(c, s, m) {
@@ -298,7 +349,7 @@ function valorMes(c, s, m) {
   if (estadoMes(c, s, m) === 'cerrado') return s.ventas[m] ?? (s.objetivos[m] && c.meses[m].fuente === 'diario' && s.primer_mes && s.primer_mes < m ? 0 : null);
   return s.proyecciones[m] && (s.ventas[m] !== undefined || s.objetivos[m]) ? s.proyecciones[m].proyeccion : null;
 }
-const referencia = (c, s, m) => (estadoMes(c, s, m) === 'cerrado' ? valorMes(c, s, m) : null); // solo cierres; 0 si tenía objetivo y no vendió
+export const referencia = (c, s, m) => (estadoMes(c, s, m) === 'cerrado' ? valorMes(c, s, m) : null); // solo cierres; 0 si tenía objetivo y no vendió
 const conHistoria = (c, s, m) => s.ventas[m] !== undefined || referencia(c, s, m) !== null;
 
 export function fila(c, s, m) {
@@ -332,6 +383,7 @@ export function fila(c, s, m) {
     venta_cargada: cerrado ? vendido : s.ventas[m] ?? (vendido === null ? null : 0),
     objetivo, avance_pct: objetivo && vendido !== null ? pct(vendido / objetivo) : null,
     falta_para_objetivo: objetivo && vendido !== null && !yaCerro ? Math.max(objetivo - vendido, 0) : null,
+    venta_diaria_necesaria: est === 'en_curso' && objetivo && vendido !== null && !yaCerro && corte < finDe(m) ? entero(Math.max(objetivo - vendido, 0) / (diasDe(m) - Number(corte.slice(8)))) : null,
     proyeccion: cerrado ? null : valor, proyeccion_pct: cerrado ? null : pct(cumpl),
     brecha: objetivo && valor !== null ? valor - objetivo : null,
     situacion: e ? (cerrado ? (cumpl >= 1 ? 'Cumplido' : 'No cumplido') : e.texto) : null,
@@ -358,7 +410,7 @@ export function acumulado(c, s, desde, hasta) {
   return { desde, hasta, meses: ms.length, meses_comparados: ms.length - faltan.length, completo, venta: faltan.length === ms.length ? null : venta, venta_anio_anterior: faltan.length === ms.length ? null : anterior, variacion: completo ? venta / anterior - 1 : null, meses_sin_dato: faltan };
 }
 
-const ultimoCerrado = (c) => Object.keys(c.meses).filter((m) => c.meses[m].estado === 'cerrado').sort().at(-1) || null;
+export const ultimoCerrado = (c) => Object.keys(c.meses).filter((m) => c.meses[m].estado === 'cerrado').sort().at(-1) || null;
 
 function mejorPeor(c, s, meses) {
   // El mes de apertura no cuenta como peor: casi siempre es un mes incompleto.
@@ -412,7 +464,7 @@ export function reglasDe(body, actuales) {
 }
 
 // Rango de meses: desde/hasta, un mes, o un año (sus meses cerrados).
-function periodo(c, q) {
+export function periodo(c, q) {
   const tope = ultimoCerrado(c);
   if (q.desde || q.hasta) {
     if (![q.desde, q.hasta].every((m) => MES_RE.test(m || '')) || q.desde > q.hasta) throw new HttpError(400, 'Indicá "desde" y "hasta" como AAAA-MM.');
@@ -427,7 +479,7 @@ function periodo(c, q) {
 }
 
 const ESTADOS_SUC = ['activa', 'cerrada', 'sin_movimiento', 'nueva', 'todas'];
-function filtrar(c, q, porDefecto = 'activa') {
+export function filtrar(c, q, porDefecto = 'activa') {
   if (q.unidad && !['min', 'minorista'].includes(plano(q.unidad))) throw new HttpError(400, 'Las sucursales son todas de Minorista. Para otra unidad usá /api/consulta/empresa.');
   const est = q.estado || porDefecto;
   if (!ESTADOS_SUC.includes(est)) throw new HttpError(400, `El estado puede ser: ${ESTADOS_SUC.join(', ')}.`);
@@ -476,7 +528,7 @@ function consultaSucursal(c, q, extra) {
     datos: {
       encontrada: true, ...limpia(f), canal: s.canal, fecha_cierre: s.fecha_cierre, primer_mes_con_venta: s.primer_mes,
       acumulado_anual: ac ? { ...acu, variacion_pct: pct(v) } : null,
-      ...mejorPeor(c, s, cerradosAnio), puesto_venta: puesto('_valor'), puesto_cumplimiento: puesto('_cumplimiento'),
+      ...mejorPeor(c, s, cerradosAnio), dia_a_dia: mes === c.mes_sucursales ? s.dia : null, tendencia: tendencia(c, s), puesto_venta: puesto('_valor'), puesto_cumplimiento: puesto('_cumplimiento'),
       historico_mensual: historico, ventas_diarias: extra.diarias ?? null,
       alertas: c.alertas.filter((a) => a.sucursal_id === s.id).map(({ tipo, nivel, detalle }) => ({ tipo, nivel, detalle })),
     },
@@ -518,6 +570,9 @@ function consultaSucursales(c, q) {
 // Rankings: por venta, caída o crecimiento interanual o mensual, cumplimiento y brecha; de sucursales, ciudades o supervisores.
 const TIPOS = {
   ventas: { campo: 'venta', dir: -1 },
+  menor_venta: { campo: 'venta', dir: 1 },
+  caida_monto: { campo: 'diferencia', dir: 1, solo: (v) => v < 0 },
+  crecimiento_monto: { campo: 'diferencia', dir: -1, solo: (v) => v > 0 },
   caida_interanual: { campo: 'anual', dir: 1, solo: (v) => v < 0 },
   crecimiento_interanual: { campo: 'anual', dir: -1, solo: (v) => v > 0 },
   caida_mensual: { campo: 'mensual', dir: 1, solo: (v) => v < 0 },
@@ -569,6 +624,7 @@ function consultaRanking(c, q) {
       objetivo: conO.length ? sum(conO, 'objetivo') : null, cumplimiento: conO.length ? sum(conO, 'valor') / sum(conO, 'objetivo') : null,
       brecha: conO.length ? sum(conO, 'valor') - sum(conO, 'objetivo') : null,
       refAnual: conA.length ? sum(conA, 'refAnual') : null, anual: conA.length ? sum(conA, 'valor') / sum(conA, 'refAnual') - 1 : null,
+      diferencia: conA.length ? sum(conA, 'valor') - sum(conA, 'refAnual') : null,
       refMensual: conM.length ? sum(conM, 'refMensual') : null, mensual: conM.length ? sum(conM, 'valor') / sum(conM, 'refMensual') - 1 : null,
       comparables: conA.length, valorComparable: conA.length ? sum(conA, 'valor') : null, conObjetivo: conO.length, valorConObjetivo: conO.length ? sum(conO, 'valor') : null, incompletas: xs.filter((x) => x.incompleta || x.valor === null).length,
     };
@@ -581,13 +637,14 @@ function consultaRanking(c, q) {
   const sinCierre = unMes ? [] : rango(p.desde, p.hasta).filter((m) => c.meses[m]?.estado !== 'cerrado');
   const estadoP = unMes ? c.meses[mes]?.estado || 'sin_datos' : sinCierre.length ? 'incompleto' : 'cerrado';
   const parcial = unMes && estadoP !== 'cerrado';
-  const filas = orden.slice(0, limiteDe(q, ...LIMITES.ranking)).map(({ xs, m }, i) => ({
+  const todas = orden.map(({ xs, m }, i) => ({
     puesto: i + 1,
     ...(por === 'sucursal' ? { sucursal_id: xs[0].s.id, sucursal: xs[0].s.nombre, ciudad: xs[0].s.ciudad, supervisor: xs[0].s.supervisor, nueva: xs[0].s.nueva } : { [por]: xs[0].s[por], sucursales: xs.length, sucursales_sin_datos_completos: m.incompletas, sucursales_con_objetivo: m.conObjetivo, monto_con_objetivo: entero(m.valorConObjetivo), sucursales_comparables: m.comparables, monto_comparable: entero(m.valorComparable) }),
     venta: m.venta, proyeccion: parcial ? entero(m.valor) : null, objetivo: m.objetivo, cumplimiento_pct: pct(m.cumplimiento), brecha: entero(m.brecha),
-    venta_anio_anterior: m.refAnual, variacion_anual_pct: pct(m.anual), venta_mes_anterior: m.refMensual, variacion_mensual_pct: pct(m.mensual),
+    venta_anio_anterior: m.refAnual, diferencia_anual: entero(m.diferencia), variacion_anual_pct: pct(m.anual), venta_mes_anterior: m.refMensual, variacion_mensual_pct: pct(m.mensual),
     ...(por === 'sucursal' ? { avisos: xs[0].avisos } : {}),
   }));
+  const filas = todas.slice(0, limiteDe(q, ...LIMITES.ranking));
   const sinDato = medidos.filter((g) => !sirve(g)).map((g) => (por === 'sucursal' ? g.xs[0].s.nombre : g.xs[0].s[por]));
   return {
     datos: {
@@ -595,7 +652,7 @@ function consultaRanking(c, q) {
       criterio: estadoP === 'cerrado' ? 'Meses cerrados: venta real contra venta real.' : estadoP === 'incompleto' ? `El período incluye meses sin cierre (${sinCierre.join(', ')}): "venta" suma solo los cerrados y no hay comparación.` : 'Mes sin cerrar: "venta" es parcial; cumplimiento, brecha y variaciones usan la proyección al cierre.',
       solo_activas: true, evaluadas: orden.length, sin_dato: { cantidad: sinDato.length, nombres: sinDato.slice(0, 200) }, ranking: filas,
     },
-    tabla: filas,
+    tabla: todas, // el CSV va completo aunque el JSON lleve un límite
   };
 }
 
@@ -647,14 +704,15 @@ function actualEmpresa(c) {
   const x = (u, k) => ({
     unidad: u, nombre: NOMBRE_U[u], venta: k.ventas ?? k.real, tipo_venta: tipo, objetivo: k.objetivo, avance_pct: pct((k.ventas ?? k.real) / (k.objetivo || NaN)),
     proyeccion: entero(k.proyeccionVentas ?? k.proyeccion), proyeccion_pct: pct((k.proyeccionVentas ?? k.proyeccion) / (k.objetivo || NaN)), brecha_proyectada: entero((k.proyeccionVentas ?? k.proyeccion) - k.objetivo),
-    variacion_anual_pct: esParcial(mesAnioAnterior) ? null : pct(k.varAa), variacion_mensual_pct: esParcial(mesPrevio) ? null : pct(k.varAnt), dias_operados: k.diasOperados, dias_mes: k.diasMes, referencial: u === 'fbt',
+    variacion_anual_pct: esParcial(mesAnioAnterior) ? null : pct(k.varAa), variacion_mensual_pct: esParcial(mesPrevio) ? null : pct(k.varAnt), dias_operados: k.diasOperados, dias_mes: k.diasMes, dias_restantes: k.diasRestantes, venta_diaria_promedio: entero(k.promedioDia), falta_para_objetivo: Math.max(k.objetivo - (k.ventas ?? k.real), 0),
+    venta_diaria_necesaria: k.diasRestantes > 0 ? entero(Math.max(k.objetivo - (k.ventas ?? k.real), 0) / k.diasRestantes) : null, referencial: u === 'fbt',
     ...(e.dias?.[u] ? { ventas_incorporadas_hasta: e.dias[u].ventas_incorporadas_hasta, dias_operados_segun_reglas: e.dias[u].dias_operados_reglas, dias_mes_segun_reglas: e.dias[u].dias_mes_reglas } : {}),
   });
   const t = r.total;
   return {
     mes, estado_mes: est, tipo_venta: tipo, corte: r.corte, dias_cargados_a_mano: r.manual, unidades: UNIDADES.map((u) => x(u.id, r.unidades[u.id])), baratote: x('bar', r.baratote), total_ventas: x('total', t),
     ingresos_fijos: { total: sumaFijos(r.fijos), detalle: r.fijos.map(({ nombre, monto }) => ({ nombre, monto })), nota: 'No son ventas. Ya están sumados en total_con_ingresos_fijos: no volver a sumarlos.' },
-    total_con_ingresos_fijos: { monto: t.real, tipo_venta: tipo, avance_pct: pct(t.avance), proyeccion: entero(t.proyeccion), proyeccion_pct: pct(t.proyeccionPct), situacion: estado(t.proyeccionPct).texto },
+    total_con_ingresos_fijos: { monto: t.real, tipo_venta: tipo, objetivo: t.objetivo, falta_para_objetivo: t.faltante, dias_restantes: t.diasRestantes, venta_diaria_necesaria: t.diasRestantes > 0 ? entero(t.necesarioDia) : null, brecha_proyectada: entero(t.proyeccion - t.objetivo), avance_pct: pct(t.avance), proyeccion: entero(t.proyeccion), proyeccion_pct: pct(t.proyeccionPct), situacion: estado(t.proyeccionPct).texto },
   };
 }
 
@@ -763,6 +821,7 @@ function consultaResumen(c) {
       venta: sum('venta'), venta_todas: c.sucursales.reduce((t, s) => t + (fila(c, s, mes).venta || 0), 0), objetivo: sum('objetivo'), proyeccion_pct: conO.length ? pct(conO.reduce((t, x) => t + x._valor, 0) / conO.reduce((t, x) => t + x.objetivo, 0)) : null,
       en_camino: conO.filter((x) => x._cumplimiento >= 1).length, ajustadas: conO.filter((x) => x._cumplimiento >= 0.9 && x._cumplimiento < 1).length, en_riesgo: conO.filter((x) => x._cumplimiento < 0.9).length,
     } : null,
+    conciliacion_minorista: c.conciliacion,
     alertas_altas: c.alertas.filter((a) => a.nivel === 'alto').length, alertas_total: c.alertas.length,
   };
   return { datos, tabla: datos.empresa ? [...datos.empresa.unidades, datos.empresa.baratote, datos.empresa.total_ventas].map((x) => ({ corte: datos.empresa.corte, ...x })) : [] };
@@ -805,6 +864,7 @@ export const RUTAS = {
   sucursal: { fn: consultaSucursal, params: ['buscar', 'mes', 'anio', 'diario'], que: 'Todo de una sucursal: venta, objetivo, avance, proyección, brecha, comparación, histórico y alertas.' },
   sucursales: { fn: consultaSucursales, params: ['mes', 'anio', 'ciudad', 'supervisor', 'estado', 'unidad', 'campos'], que: 'Tabla de sucursales de un mes.' },
   ranking: { fn: consultaRanking, params: ['tipo', 'por', 'mes', 'anio', 'desde', 'hasta', 'ciudad', 'supervisor', 'estado', 'unidad', 'limite'], que: 'Ranking de sucursales activas, ciudades o supervisores.' },
+  analisis: { fn: consultaAnalisis, params: ['mes', 'anio', 'desde', 'hasta', 'ciudad', 'supervisor'], que: 'Sucursales que explican el 80% de la pérdida, tres meses en caída, en recuperación, mismas sucursales (sin aperturas ni cierres) y venta por día de la semana. Solo meses cerrados.' },
   empresa: { fn: consultaEmpresa, params: ['unidad', 'mes', 'anio', 'desde', 'hasta'], que: 'Unidades de negocio: meses, acumulado, mejor y peor mes, objetivo anual e ingresos fijos.' },
   historico: { fn: consultaHistorico, params: ['buscar', 'mes', 'anio', 'desde', 'hasta', 'detalle', 'ciudad', 'supervisor', 'estado', 'unidad', 'limite', 'desde_fila'], que: 'Ventas por sucursal, mes por mes o día por día (detalle=diario, un mes).' },
   alertas: { fn: consultaAlertas, params: ['tipo', 'nivel', 'buscar', 'limite'], que: 'Alertas de riesgo y de datos incompletos.' },

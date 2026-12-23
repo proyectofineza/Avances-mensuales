@@ -31,6 +31,35 @@ Dar de baja al administrador que creó una clave **no** la revoca: hay que revoc
 
 La sesión del portal dura 12 horas fijas desde el ingreso, aunque se esté usando. Por eso el asistente perdía el acceso de madrugada. La sesión de las personas no cambió. La clave de servicio solo abre `/api/consulta`: no sirve para el resto del portal, no carga datos y no maneja otras claves. El servidor guarda solo su huella (SHA-256).
 
+## Exportar todo junto o verlo en una página
+
+En **Consulta ejecutiva**, arriba:
+
+- **Exportar datos para IA** baja un archivo con todas las tablas de la misma publicación. *Resumen* trae el estado actual y 13 meses; *Historial completo*, todos los meses y todas las ventas diarias. En JSON, Excel (una hoja por tabla) o CSV (un ZIP con un archivo por tabla).
+- **Ver datos consolidados para IA** abre las mismas tablas en una página de texto, sin gráficos ni ventanas. Pide la sesión del portal.
+
+| Ruta | Parámetros |
+|---|---|
+| `/exportar` | `modo` (`resumen`, `completo`), `formato` (`json`, `xlsx`, `csv`) |
+| `/ver` | `modo`, o `mes` para las ventas diarias de un mes |
+
+No están en el esquema de ChatGPT porque superan el tamaño que acepta una acción (100.000 caracteres): ahí el asistente usa las rutas de abajo, o se le adjunta el archivo exportado.
+
+Tablas: `metadata`, `resumen_ejecutivo`, `unidades_negocio`, `unidades_historico_mensual`, `unidades_contribucion`, `sucursales`, `ventas_mensuales`, `ventas_diarias`, `comparativos_interanuales`, `mismas_sucursales`, `objetivos`, `proyecciones`, `supervisores`, `ciudades`, `rankings`, `dias_de_la_semana`, `alertas`, `calidad_datos`, `diccionario_indicadores`, `guia_de_preguntas`.
+
+En JSON cada tabla va así (valores inventados):
+
+```json
+{
+  "metadata": { "publicacion": "2026-01-31-ab12cd34ef", "corte_empresa": "2026-01-31", "indice": [{ "tabla": "ciudades", "registros": 1, "incluida": true }] },
+  "ciudades": { "titulo": "Ciudades", "registros": 1, "columnas": ["ciudad", "venta", "cumplimiento_pct"], "filas": [["CIUDAD A", 1000000, 95.5]] }
+}
+```
+
+Si las ventas diarias no entran en una respuesta, van los meses más nuevos y `metadata.indice` dice de dónde bajar los demás. El Excel y el CSV los traen todos.
+
+Cada exportación queda anotada (quién, cuándo y qué) y el administrador lo ve al final de la pantalla. Se guarda 90 días. Los nombres de los ingresos fijos salen tal como están cargados: no conviene poner ahí nombres de personas.
+
 ## 2. Qué consulta usar
 
 | Pregunta | Ruta |
@@ -44,6 +73,9 @@ La sesión del portal dura 12 horas fijas desde el ingreso, aunque se esté usan
 | Mejor y peor mes de una sucursal | `/sucursal?buscar=…` (`mejor_mes`, `peor_mes`) |
 | Mayor brecha con el objetivo | `/ranking?tipo=brecha` |
 | Tickets por departamento | `/tickets` |
+| Las 20 que más plata perdieron | `/ranking?tipo=caida_monto&desde=2026-01&hasta=2026-11&limite=20` |
+| Cuáles explican el 80% de la pérdida, tres meses en caída, en recuperación | `/analisis` |
+| Cuánto hay que vender por día | `/resumen` (`venta_diaria_necesaria`) |
 
 ### Rutas y parámetros
 
@@ -55,13 +87,14 @@ Todas aceptan `formato=csv` (Excel en español: `;` y coma decimal). Un parámet
 | `/sucursal` | `buscar` (nombre o `sucursal_id`), `mes`, `anio`, `diario=no` |
 | `/sucursales` | `mes`, `anio`, `ciudad`, `supervisor`, `estado`, `unidad`, `campos=todos` |
 | `/ranking` | `tipo`, `por` (sucursal, ciudad, supervisor), `mes` o `desde`/`hasta` o `anio`, `ciudad`, `supervisor`, `estado`, `unidad`, `limite` |
+| `/analisis` | `mes` o `desde`/`hasta` o `anio`, `ciudad`, `supervisor` |
 | `/empresa` | `unidad`, `mes`, `anio`, `desde`, `hasta` |
 | `/historico` | `buscar`, `mes`, `anio`, `desde`, `hasta`, `detalle=diario`, `ciudad`, `supervisor`, `estado`, `unidad`, `limite`, `desde_fila` |
 | `/alertas` | `tipo`, `nivel` (alto, medio, bajo), `buscar`, `limite` |
 | `/tickets` | – |
 | `/filtros` | – (valores posibles, meses disponibles y reglas) |
 
-- `mes` va como `AAAA-MM`. Tipos de ranking: `ventas`, `caida_interanual`, `crecimiento_interanual`, `caida_mensual`, `crecimiento_mensual`, `cumplimiento`, `menor_cumplimiento`, `brecha`.
+- `mes` va como `AAAA-MM`. Tipos de ranking: `ventas`, `menor_venta`, `caida_monto`, `crecimiento_monto`, `caida_interanual`, `crecimiento_interanual`, `caida_mensual`, `crecimiento_mensual`, `cumplimiento`, `menor_cumplimiento`, `brecha`.
 - Un nombre ambiguo ("capiata") devuelve 404 con `candidatas`: hay que repetir con el `sucursal_id`.
 - `anio` solo, en `/ranking`, toma los meses cerrados de ese año.
 - El CSV va siempre completo. En JSON hay topes, para no pasar lo que acepta ChatGPT: `ranking` 200, `alertas` 300 (`total` dice cuántas hay), `historico` 300 y `empresa` 24 meses con todas las unidades. `campos=todos` es para la pantalla y planillas.
@@ -112,6 +145,23 @@ Los porcentajes son números (95.31 = 95,31 %). `null` significa **sin dato**, n
 - **Actualización:** automática al publicar, al cargar ventas y al cambiar objetivos, supervisores, cierres o historial. Un borrador sin publicar no se ve.
 - **Tickets:** solo cantidades. Nunca salen títulos, textos, personas ni teléfonos.
 - **`sucursal_id`** sale del nombre: si se cambia el nombre de una sucursal, cambia su identificador.
+
+### Análisis
+
+- Solo meses cerrados, contra los mismos del año anterior. Un mes incompleto se saca de los dos años y `aviso` lo dice.
+- **Pérdida, crecimiento y 80%:** solo mismas sucursales. Aperturas, cierres y sucursales con meses sin dato van aparte.
+- **Tres meses en caída:** cada mes contra el anterior, así que influye la temporada. **En recuperación:** dos meses o más sobre el año anterior, después de estar por debajo.
+
+### Diferencias entre Dashboard y Sucursales
+
+Los dos porcentajes de Minorista usan el mismo objetivo y los mismos pesos por día, pero parten de datos distintos:
+
+| | Dashboard | Gráfico de Sucursales |
+|---|---|---|
+| Venta | La publicada en Cargar ventas | La suma de las sucursales |
+| Hasta | La fecha de corte publicada | El último día completo |
+
+La tabla `calidad_datos` y `/resumen` (`conciliacion_minorista`) dicen en cada publicación cuántos puntos explica cada causa: días cargados a mano, venta distinta a la misma fecha o fecha de corte distinta. No se cambió ninguna fórmula.
 
 ## 5. Texto sugerido para las instrucciones del asistente
 

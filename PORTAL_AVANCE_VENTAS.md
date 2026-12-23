@@ -588,6 +588,10 @@ Cargar las variables de entorno antes del primer deploy. Probar localmente con `
 - **Acceso:** sesión de `admin`/`lectura`, o clave de servicio en `Authorization: Bearer`. Si viene ese encabezado solo vale la clave. Las claves no sirven en ningún otro endpoint. Blobs: `consulta-cred/<id>` (con el SHA-256, nunca la clave), `consulta-revocada/<id>` (aparte, para que nada pise una revocación) y `consulta-uso/<id>`.
 - **Días operativos** (`consulta-reglas`): horario de Fineglass y feriados o cierres por unidad. Solo generan alertas; no cambian la proyección.
 - La sesión de las personas sigue en 12 horas fijas.
+- **Exportación para IA:** `consulta-exportar.mjs` arma todas las tablas una sola vez (`armar`) y de ahí salen JSON, Excel, ZIP de CSV y la página `/api/consulta/ver`. Lee las ventas diarias y vuelve a mirar la versión: si cambió, empieza de nuevo. `planilla.mjs` escribe el ZIP y el Excel sin dependencias.
+- **Análisis** (`consulta-analisis.mjs`): Pareto de la pérdida, rachas, recuperación, mismas sucursales y contribución. Un mes incompleto se saca de los dos años y se avisa; nunca se restan períodos de distinto largo.
+- **Registro:** `consulta-registro/<día>/…` (`registro.mjs`). Lo ve el administrador en la misma pantalla; `registro-diario.mjs` borra lo que pasó de 90 días.
+- **67,1% contra 65,8% de Minorista:** ver «Diferencias entre Dashboard y Sucursales» en la guía. `conciliar()` lo mide en cada consolidado, sin cambiar ninguna fórmula.
 
 ## 13. Fuera de alcance (por ahora)
 - Integración automática con el sistema de ventas (la carga es manual).

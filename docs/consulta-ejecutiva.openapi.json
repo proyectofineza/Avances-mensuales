@@ -326,6 +326,9 @@
               "type": "string",
               "enum": [
                 "ventas",
+                "menor_venta",
+                "caida_monto",
+                "crecimiento_monto",
                 "caida_interanual",
                 "crecimiento_interanual",
                 "caida_mensual",
@@ -431,6 +434,131 @@
               "minimum": 1,
               "maximum": 200,
               "default": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Datos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "generado": {
+                      "type": "string"
+                    },
+                    "publicado_en": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "moneda": {
+                      "type": "string"
+                    },
+                    "desactualizado": {
+                      "type": "boolean",
+                      "description": "true: no se pudo actualizar y son datos anteriores. Avisarlo."
+                    },
+                    "corte_empresa": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "corte_sucursales": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro inválido"
+          },
+          "401": {
+            "description": "Clave inválida, vencida o revocada"
+          },
+          "404": {
+            "description": "Sin datos, o nombre ambiguo con candidatas"
+          }
+        }
+      }
+    },
+    "/api/consulta/analisis": {
+      "get": {
+        "operationId": "analisis",
+        "summary": "Sucursales que explican el 80% de la pérdida, tres meses en caída, en recuperación, mismas sucursales (sin aperturas ni cierres) y venta por día de la semana. Solo meses cerrados.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "description": "Mes AAAA-MM. Sin indicarlo, el último con datos",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "anio",
+            "in": "query",
+            "required": false,
+            "description": "Año AAAA",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}$"
+            }
+          },
+          {
+            "name": "desde",
+            "in": "query",
+            "required": false,
+            "description": "Primer mes AAAA-MM (junto con hasta)",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "required": false,
+            "description": "Último mes AAAA-MM (junto con desde)",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "ciudad",
+            "in": "query",
+            "required": false,
+            "description": "Ciudad, como figura en filtros",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "supervisor",
+            "in": "query",
+            "required": false,
+            "description": "Supervisor, como figura en filtros",
+            "schema": {
+              "type": "string"
             }
           }
         ],

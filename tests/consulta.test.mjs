@@ -397,6 +397,130 @@ for (const hoy of ['2027-01-01', '2027-01-02', '2027-03-01', '2028-02-29']) {
 // CSV: coma decimal, sin fórmulas.
 assert.equal(D.aCsv([{ a: '=1+1', b: 1.5, c: -3, d: 'x;y' }]), '\ufeffa;b;c;d\r\n\'=1+1;1,5;-3;"x;y"');
 
+// ---------- Análisis y exportación, contra cuentas hechas aparte ----------
+{
+  const suma = (n, a, l = Array.from({ length: 11 }, (_, i) => i + 1)) => l.reduce((t, i) => t + (mensual[`${a}-${String(i).padStart(2, '0')}`][n] || 0), 0);
+  const comparables = NOMBRES.filter((n) => !['BARRIO OBRERO', 'NUEVA APERTURA'].includes(n));
+  const dif = comparables.map((n) => [n, suma(n, 2026) - suma(n, 2025)]).sort((a, b) => a[1] - b[1]);
+  const caidas = dif.filter((x) => x[1] < 0), perdida = -caidas.reduce((t, x) => t + x[1], 0);
+  let acum = 0, n80 = 0;
+  for (const [, d] of caidas) { if (acum >= perdida * 0.8) break; acum -= d; n80++; }
+  const p = { desde: '2026-01', hasta: '2026-11' };
+  const a = ruta('analisis', p);
+  // 1 a 3: las que más caen, cuánto es y cuáles explican el 80%.
+  assert.deepEqual([a.perdida.total, a.perdida.sucursales_en_caida, a.perdida.sucursales_que_explican_80], [perdida, caidas.length, n80]);
+  assert.deepEqual(a.perdida.detalle.map((x) => x.sucursal), caidas.slice(0, n80).map((x) => x[0]));
+  assert.ok(a.perdida.detalle.at(-1).acumulado_pct >= 80);
+  const r = D.RUTAS.ranking.fn(c, { tipo: 'caida_monto', limite: '20', ...p }, {});
+  assert.deepEqual(r.datos.ranking.map((x) => [x.sucursal, x.diferencia_anual]), caidas.slice(0, 20));
+  assert.equal(r.tabla.length, caidas.length, 'el CSV del ranking va completo');
+  // Mismas sucursales: la apertura y la cerrada van aparte, y los grupos suman el total.
+  const g = Object.fromEntries(a.mismas_sucursales.grupos.map((x) => [x.grupo, x]));
+  assert.deepEqual([g.mismas_sucursales.sucursales, g.aperturas.sucursales, g.mismas_sucursales.diferencia], [comparables.length, 1, dif.reduce((t, x) => t + x[1], 0)]);
+  assert.equal(a.mismas_sucursales.grupos.reduce((t, x) => t + x.diferencia, 0), a.mismas_sucursales.total.diferencia);
+  // 6 y 7: rachas, contadas a mano.
+  const val = (n, m) => mensual[m]?.[n] ?? null;
+  const cuenta = (n, base, signo) => { let k = 0; for (let m = '2026-11'; val(n, m) !== null && val(n, base(m)) !== null && signo * (val(n, m) - val(n, base(m))) > 0 && !(n === 'NUEVA APERTURA' && base(m) === '2026-09'); m = mas(m, -1)) k++; return k; };
+  const activas = NOMBRES.filter((n) => n !== 'BARRIO OBRERO');
+  assert.deepEqual(a.tres_meses_en_caida.map((x) => x.sucursal).sort(), activas.filter((n) => cuenta(n, (m) => mas(m, -1), -1) >= 3).sort());
+  assert.deepEqual(a.en_recuperacion.map((x) => x.sucursal).sort(), activas.filter((n) => { const k = cuenta(n, (m) => mas(m, -12), 1); return k >= 2 && val(n, mas(`2026-11`, -k - 12)) !== null; }).sort());
+  // Pedido solo por el mes en curso: se compara hasta el último cierre y lo dice.
+  const enCurso = ruta('analisis', { mes: '2026-12' });
+  assert.deepEqual([enCurso.periodo.hasta, enCurso.perdida.total], ['2026-11', perdida]);
+  assert.match(enCurso.aviso, /2026-11/);
+
+  // Exportación: cada tabla sale de la misma versión y coincide con las consultas.
+  const X = await imp('netlify/lib/consulta-exportar.mjs');
+  const diarios = Object.fromEntries(Object.entries(w.diarios).map(([m, x]) => [m, x.filas]));
+  const gc = { c, version: 'v1', generado: '2026-12-23T12:00:00.000Z' };
+  const comp = X.armar(gc, { modo: 'completo', diarios });
+  const t = (id) => comp.tablas.find((x) => x.id === id).filas;
+  const dato = (k) => t('resumen_ejecutivo').find((x) => x.indicador.startsWith(k)).valor;
+  const calc = calcularReporte(w.publicado);
+  assert.deepEqual([dato('Objetivo general'), dato('Ingresos acumulados'), dato('Ventas acumuladas')], [19500e6, 11700e6 + 150e6, 11700e6], 'los ingresos fijos no se cuentan como ventas');
+  casi(dato('Proyección general'), calc.total.proyeccion, 'proyección general'); casi(dato('Venta diaria necesaria'), calc.total.necesarioDia, '8: venta diaria para el objetivo');
+  assert.ok(dato('Cierre anual estimado') > 0, '9: cierre anual');
+  // 4 y 5: supervisor que más cae y ciudades que crecen.
+  const grupo = (k) => { const o = new Map(); for (const [n, d] of dif) { const m = w.maestro.find((x) => x.sucursal === n); const clave = k === 'ciudad' ? m.zona : m.supervisor; o.set(clave, (o.get(clave) || 0) + d); } return o; };
+  assert.equal(t('supervisores')[0].supervisor, [...grupo('supervisor')].sort((x, y) => x[1] - y[1])[0][0]);
+  for (const x of t('ciudades')) assert.equal(x.acumulado_diferencia, grupo('ciudad').get(x.ciudad));
+  // 11: tres años por unidad. Totales de control: la suma de las filas es la venta del mes, sin CENTRAL.
+  assert.ok(new Set(t('unidades_historico_mensual').map((x) => x.mes.slice(0, 4))).size >= 3);
+  const nov = t('ventas_mensuales').filter((x) => x.mes === '2026-11').reduce((s, x) => s + x.venta, 0);
+  assert.equal(nov, activas.reduce((s, n) => s + mensual['2026-11'][n], 0));
+  assert.equal(t('ventas_diarias').filter((x) => x.fecha.startsWith('2026-11')).reduce((s, x) => s + x.venta, 0), nov, 'los días suman el mes');
+  const suc = t('sucursales'), cap = suc.find((x) => x.sucursal === 'CAPIATA 1'), capDias = w.diarios['2026-12'].filas.filter((x) => x.sucursal === 'CAPIATA 1' && x.fecha <= hasta);
+  assert.equal(suc.length, NOMBRES.length);
+  assert.deepEqual([cap.venta_dia, cap.mejor_dia_venta, cap.dias_con_venta], [capDias.at(-1).monto, Math.max(...capDias.map((x) => x.monto)), capDias.length]);
+  casi(suc.reduce((s, x) => s + (x.participacion_pct || 0), 0), 100, 'participación');
+  assert.equal(cap.venta_diaria_necesaria, Math.round((cap.objetivo - cap.venta) / (31 - Number(hasta.slice(8)))));
+  const bo = suc.find((x) => x.sucursal === 'BARRIO OBRERO');
+  assert.ok(!t('rankings').some((x) => x.sucursal === 'BARRIO OBRERO') && t('ventas_mensuales').some((x) => x.sucursal_id === bo.sucursal_id), 'una cerrada no entra en rankings y conserva su historial');
+  assert.ok(t('calidad_datos').some((x) => x.control === 'Rentabilidad y costos' && x.estado === 'no disponible'), '12: no se supone rentabilidad');
+  // Las causas de la diferencia entre el Dashboard y Sucursales suman la diferencia.
+  casi(c.conciliacion.causas.reduce((s, x) => s + x.puntos, 0) * 100, c.conciliacion.diferencia_puntos * 100, 'conciliación');
+  assert.equal(c.conciliacion.dashboard.proyeccion_pct, pct(calc.unidades.min.proyeccionPct));
+  assert.deepEqual([comp.metadata.generado, comp.metadata.publicado_en], ['2026-12-23T09:00:00-03:00', '2026-12-23T09:00:00-03:00'], 'hora de Asunción');
+  // JSON: todas las tablas y sus columnas; si no entra, el índice dice dónde está el resto.
+  const j = JSON.parse(X.aJson(comp));
+  for (const id of ['metadata', 'resumen_ejecutivo', 'unidades_negocio', 'sucursales', 'ventas_mensuales', 'ventas_diarias', 'comparativos_interanuales', 'objetivos', 'proyecciones', 'supervisores', 'ciudades', 'rankings', 'alertas', 'calidad_datos', 'diccionario_indicadores']) assert.ok(j[id], id);
+  for (const x of j.metadata.indice) if (x.incluida) assert.equal(j[x.tabla].filas.length, x.registros);
+  const muchos = Object.fromEntries(Array.from({ length: 24 }, (_, i) => mas('2026-12', -i)).map((m) => [m, diarios['2026-11'].filter((x) => +x.fecha.slice(8) <= dias(m)).map((x) => ({ ...x, fecha: `${m}${x.fecha.slice(7)}` }))]));
+  const grande = X.aJson(X.armar({ ...gc, c: { ...c, dia_semana: Object.fromEntries(Object.keys(muchos).map((m) => [m, c.dia_semana['2026-11']])), meses: c.meses } }, { modo: 'completo', diarios: muchos }));
+  assert.ok(Buffer.byteLength(grande) < 5.5e6, `${Buffer.byteLength(grande)} bytes`);
+  const ind = JSON.parse(grande).metadata.indice.filter((x) => !x.incluida);
+  assert.ok(ind.length && ind.every((x) => x.ruta.includes('detalle=diario')), 'el índice dice dónde está lo que no entró');
+  // Excel y ZIP: archivos válidos; el texto que parece fórmula queda como texto.
+  assert.equal(X.aExcel(comp).readUInt32LE(0), 0x04034b50); assert.equal(X.aZip(comp).readUInt32LE(0), 0x04034b50);
+  assert.ok(!/<script/i.test(X.aHtml(comp)) && X.aHtml(comp).includes('<th scope="col">'));
+  // ---- Meses incompletos: nunca se resta un período corto contra uno largo ----
+  const T2 = (g2) => (id) => X.armar({ ...gc, c: g2 }, {}).tablas.find((x) => x.id === id).filas;
+  {
+    // A una sucursal le falta marzo: no se compara. Una que abrió en el primer mes del año base es apertura.
+    const h = structuredClone(w.historia); delete h['2026-03']['LOCAL 1'];
+    for (const m of Object.keys(h)) if (m < '2025-01') delete h[m]['LOCAL 2'];
+    const t2 = T2(D.construir(fuentes(w, { historia: h })))('comparativos_interanuales');
+    assert.deepEqual([t2.find((x) => x.sucursal === 'LOCAL 1').grupo, t2.find((x) => x.sucursal === 'LOCAL 1').diferencia, t2.find((x) => x.sucursal === 'LOCAL 2').grupo], ['datos_incompletos', null, 'aperturas']);
+  }
+  {
+    // En enero, con noviembre cargado a medias y diciembre cerrado: noviembre se saca de los dos años y se avisa.
+    const z = mundo('2027-01-15');
+    const nov27 = { filas: w.diarios['2026-11'].filas.filter((x) => x.fecha <= '2026-11-20') }, hist = structuredClone(z.historia); delete hist['2026-11'];
+    const c2 = D.construir(fuentes(z, { historia: hist, diarios: { ...z.diarios, '2026-11': nov27 } }));
+    const a2 = D.RUTAS.analisis.fn(c2, {}, {}).datos;
+    assert.equal(a2.meses_comparados, 11); assert.match(a2.aviso, /2026-11/);
+    assert.ok(a2.perdida.sucursales_en_caida > 0 && a2.mismas_sucursales.grupos[0].sucursales >= 149);
+    assert.ok(T2(c2)('unidades_contribucion').length === 6, 'en enero se muestra el año que cerró');
+  }
+  {
+    // Sin ningún año anterior: sin dato, no "cero pérdida".
+    const h = Object.fromEntries(Object.entries(w.historia).filter(([m]) => m >= '2026-01'));
+    const x = D.RUTAS.analisis.fn(D.construir(fuentes(w, { historia: h })), {}, {}).datos;
+    assert.deepEqual([x.perdida.total, x.perdida.sucursales_que_explican_80], [null, null]);
+  }
+  {
+    // Un cierre parcial de las unidades, o una unidad sin cargar, no se cuenta como caída; las partes suman el total.
+    const f1 = fuentes(w); f1.cerrados = structuredClone(f1.cerrados); delete f1.cerrados.meses['2026-03'].may; f1.cerrados.fuentes['2026-11'] = 'parcial';
+    const u = T2(D.construir(f1))('unidades_contribucion'), de = (id) => u.find((x) => x.unidad === id);
+    assert.deepEqual([de('total').meses_comparados, de('total').meses_excluidos], [9, '2026-03']);
+    casi(de('min').diferencia + de('may').diferencia + de('fgl').diferencia + de('fbt').diferencia, de('total').diferencia, 'contribución');
+  }
+  {
+    // Sucursales cargadas hasta antes del corte: con lo publicado a esa fecha, la venta coincide y la causa es la fecha.
+    const filas = w.diarios['2026-12'].filas.filter((x) => x.fecha <= '2026-12-19'), hastaEl = (d) => S.resumirMes(w.diarios['2026-12'].filas.filter((x) => x.fecha <= d)).total;
+    const pub = (d) => ({ ...w.publicado, corte: d, real: { ...w.publicado.real, min: hastaEl(d) } });
+    const con = D.construir(fuentes(w, { published: pub('2026-12-22'), histories: { '2026-12': [pub('2026-12-19'), pub('2026-12-22')] }, diarios: { ...w.diarios, '2026-12': { filas } } })).conciliacion;
+    assert.equal(con.causas.find((x) => /^Venta/.test(x.causa)).puntos, 0);
+    casi(con.causas.reduce((s, x) => s + x.puntos, 0) * 100, con.diferencia_puntos * 100, 'conciliación');
+    const sin = D.construir(fuentes(w, { published: pub('2026-12-22'), histories: {}, diarios: { ...w.diarios, '2026-12': { filas } } })).conciliacion;
+    assert.equal(sin.causas.length, 2); assert.match(sin.causas[1].causa, /Puede incluir/);
+  }
+  assert.deepEqual(ruta('analisis', { ciudad: 'LUQUE' }).dia_de_la_semana, [], 'el día de la semana es del total');
+  // Sin nada cargado también exporta.
+  const vacio = X.armar({ c: D.construir({ hoy: '2026-12-23' }), version: 'v0', generado: gc.generado }, {});
+  assert.ok(X.aJson(vacio) && X.aHtml(vacio) && X.aExcel(vacio).length);
+}
+
 // ---------- API: permisos, claves, actualización ----------
 const mem = globalThis.__blobsPrueba;
 const v = mundo(hoyAsuncion());
@@ -430,10 +554,33 @@ const get = (path, o) => pedir(consulta, 'GET', path, o);
 
 // Permisos.
 assert.equal((await get('/api/consulta/resumen')).status, 401);
-for (const [ci, est] of [['100', 200], ['400', 200], ['200', 403], ['300', 403]]) for (const r of ['resumen', 'tickets', 'filtros']) assert.equal((await get(`/api/consulta/${r}`, { ci })).status, est, `${ci} ${r}`);
+for (const [ci, est] of [['100', 200], ['400', 200], ['200', 403], ['300', 403]]) for (const r of ['resumen', 'tickets', 'filtros', 'analisis', 'exportar', 'exportar?formato=xlsx', 'ver']) assert.equal((await get(`/api/consulta/${r}`, { ci })).status, est, `${ci} ${r}`);
 for (const m of ['POST', 'PUT', 'DELETE', 'PATCH']) assert.equal((await pedir(consulta, m, '/api/consulta/resumen', { ci: '400', body: m === 'DELETE' ? undefined : {} })).status, 405);
 assert.equal((await pedir(consulta, 'PUT', '/api/consulta/reglas', { ci: '400', body: {} })).status, 403);
 
+// La página sin sesión no muestra datos; el registro es solo del administrador.
+{
+  const r = await get('/api/consulta/ver');
+  assert.equal(r.status, 401); assert.ok(!r.texto.includes('<table'));
+  assert.match((await get('/api/consulta/ver', { ci: '400' })).headers.get('content-security-policy'), /default-src 'none'/);
+  for (const ci of ['200', '300', '400']) assert.equal((await get('/api/consulta/registro', { ci })).status, 403);
+  const { registro } = (await get('/api/consulta/registro', { ci: '100' })).data;
+  assert.ok(registro.some((x) => x.accion === 'exportación' && x.detalle === 'resumen, json' && x.quien === 'U lectura'));
+  assert.equal(registro.filter((x) => x.detalle === 'resumen' && x.quien === 'U lectura').length, 1, 'una consulta repetida se anota una vez por hora');
+  for (const p of ['exportar?modo=x', 'exportar?formato=pdf', 'exportar?clave=1', 'ver?mes=2020-01', 'ver?modo=__proto__']) assert.ok([400, 404].includes((await get(`/api/consulta/${p}`, { ci: '400' })).status), p);
+}
+
+// El registro no se llena repitiendo pedidos, y lo vencido se borra solo (y nada más que eso).
+{
+  const { limpiarRegistro } = await imp('netlify/lib/registro.mjs');
+  const claves_ = () => [...mem.keys()].filter((k) => k.startsWith('consulta-registro/'));
+  await get('/api/consulta/exportar', { ci: '400' }); const n = claves_().length;
+  for (let i = 0; i < 5; i++) await get('/api/consulta/exportar', { ci: '400' });
+  assert.ok(claves_().length <= n + 1);
+  for (let i = 0; i < 120; i++) await setJSON(`consulta-registro/2020-01-01/0000-${i}`, { fecha: '2020-01-01T00:00:00.000Z' });
+  const resto = mem.size - 120;
+  assert.equal(await limpiarRegistro(), 120); assert.equal(mem.size, resto);
+}
 // Claves: solo admin las maneja; se ven una vez; se guarda solo el hash.
 for (const ci of ['200', '300', '400']) for (const m of ['GET', 'POST']) assert.equal((await pedir(claves, m, '/api/consulta-claves', { ci, body: m === 'POST' ? { accion: 'crear', nombre: 'Otra' } : undefined })).status, 403);
 const alta = await pedir(claves, 'POST', '/api/consulta-claves', { ci: '100', body: { accion: 'crear', nombre: 'Asistente Directorio' } });
@@ -448,6 +595,9 @@ assert.equal((await pedir(claves, 'POST', '/api/consulta-claves', { ci: '100', b
 // La clave consulta, no escribe y no abre nada más.
 assert.equal((await get('/api/consulta/sucursal?buscar=capiata%201', { clave })).status, 200);
 assert.equal((await pedir(consulta, 'PUT', '/api/consulta/reglas', { clave, body: {} })).status, 401);
+assert.equal((await get('/api/consulta/exportar', { clave })).status, 200);
+assert.equal((await get('/api/consulta/registro', { clave })).status, 401);
+assert.ok(![...mem].some(([k, x]) => k.startsWith('consulta-registro/') && x.includes('fza_')), 'la clave no queda en el registro');
 assert.equal((await pedir(claves, 'GET', '/api/consulta-claves', { clave })).status, 401);
 for (const p of ['dashboard', 'sucursales', 'anual', 'cierre', 'users', 'me']) assert.equal((await pedir(await fn(p), 'GET', `/api/${p}`, { clave })).status, 401, p);
 assert.equal((await pedir(await fn('tickets'), 'GET', '/api/tickets/lista', { clave, ctx: { params: { accion: 'lista' } } })).status, 401);
@@ -521,6 +671,21 @@ for (const p of ['resumen', 'sucursal?buscar=capiata%201', 'sucursales', 'rankin
     if (f) assert.match(r.headers.get('content-type'), /csv/);
   }
 }
+for (const p of ['exportar?modo=completo', 'ver?modo=completo', 'ver', 'analisis']) assert.ok(!/Privad|privad|"_|pinHash/.test((await get(`/api/consulta/${p}`, { ci: '400' })).texto), p);
+// Si se carga algo mientras se arma, el archivo sale entero de la versión nueva, nunca mezclado.
+{
+  globalThis.__demoraBlobs = 40;
+  const saliendo = get('/api/consulta/exportar?modo=completo', { ci: '400' });
+  await new Promise((r) => setTimeout(r, 130));
+  await setJSON(`sucursales/${v.mes}`, { mes: v.mes, filas: v.diarios[v.mes].filas.map((x) => ({ ...x, monto: x.monto * 2 })) });
+  const j = (await saliendo).data;
+  globalThis.__demoraBlobs = 0;
+  const col = (t, k) => t.filas.map((x) => x[t.columnas.indexOf(k)]);
+  const corte = j.metadata.corte_sucursales;
+  const diario = j.ventas_diarias.filas.filter((x) => x[0].startsWith(v.mes) && x[0] <= corte).reduce((s, x) => s + x[2], 0);
+  assert.equal(diario, col(j.sucursales, 'venta').reduce((s, x) => s + (x || 0), 0), 'los días y las sucursales son de la misma versión');
+  await setJSON(`sucursales/${v.mes}`, { mes: v.mes, ...v.diarios[v.mes], por: 'Persona Privada' });
+}
 // Tickets por departamento.
 {
   const t = (await get('/api/consulta/tickets', { ci: '400' })).data.datos;
@@ -560,7 +725,7 @@ for (const p of ['resumen', 'sucursal?buscar=capiata%201', 'sucursales', 'rankin
   const medir = async (p) => { const t = performance.now(); const r = await get(p, { ci: '400' }); return { ms: Math.round(performance.now() - t), kb: Math.round(r.texto.length / 1024), status: r.status }; };
   await setJSON('consulta-sello', { rev: 'medicion' });
   const tiempos = { 'primera después de un cambio': await medir('/api/consulta/sucursal?buscar=capiata%201') };
-  for (const p of ['sucursal?buscar=capiata%201', 'ranking?tipo=caida_interanual&desde=' + v.previo.slice(0, 4) + '-01&hasta=' + v.previo, 'ranking?por=ciudad', 'empresa', 'sucursales', 'tickets', 'historico']) tiempos[p] = await medir(`/api/consulta/${p}`);
+  for (const p of ['sucursal?buscar=capiata%201', 'ranking?tipo=caida_interanual&desde=' + v.previo.slice(0, 4) + '-01&hasta=' + v.previo, 'ranking?por=ciudad', 'empresa', 'sucursales', 'tickets', 'historico', 'analisis', 'exportar', 'exportar?modo=completo', 'exportar?modo=completo&formato=xlsx', 'ver', 'ver?modo=completo']) tiempos[p] = await medir(`/api/consulta/${p}`);
   globalThis.__demoraBlobs = 0;
   for (const [p, t] of Object.entries(tiempos)) { assert.equal(t.status, 200, p); assert.ok(t.ms <= 2000, `${p}: ${t.ms} ms`); }
   if (process.env.TIEMPOS) console.table(tiempos);

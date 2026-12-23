@@ -461,6 +461,17 @@
         </div>
         <button class="btn btn-sm" type="button" id="ce-recargar">Actualizar</button>
       </div>
+      <section class="card ce-ia" aria-labelledby="ce-ia-t">
+        <div><h2 id="ce-ia-t">Datos para inteligencia artificial</h2>
+          <p class="muted small">Un solo archivo con todas las tablas de la misma publicación. No usa los filtros de abajo.</p></div>
+        <div class="ce-ia-acciones">
+          <div><label for="ce-exp-modo">Contenido</label><select id="ce-exp-modo"><option value="resumen">Resumen</option><option value="completo">Historial completo</option></select></div>
+          <div><label for="ce-exp-formato">Formato</label><select id="ce-exp-formato"><option value="json">JSON</option><option value="xlsx">Excel</option><option value="csv">CSV (ZIP)</option></select></div>
+          <button class="btn btn-primary" type="button" id="ce-exportar">Exportar datos para IA</button>
+          <a class="btn" id="ce-ver" href="/api/consulta/ver" target="_blank" rel="noopener">Ver datos consolidados para IA</a>
+        </div>
+        <div class="alert form-msg" id="ce-exp-msg" role="status" hidden></div>
+      </section>
       <form class="card ce-filtros" id="ce-filtros" aria-label="Filtros"></form>
       <div class="alert form-msg" id="ce-msg" hidden></div>
       <div id="ce-contenido" class="ce-lista"><div class="card empty">Cargando la consulta…</div></div>

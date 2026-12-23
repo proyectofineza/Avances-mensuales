@@ -1,12 +1,17 @@
 // Consulta ejecutiva: API de solo lectura para el Directorio y su asistente.
 // GET /api/consulta                → rutas y parámetros
 // GET /api/consulta/:recurso       → { esquema, version, generado, corte…, datos }   (&formato=csv baja la tabla)
+// GET /api/consulta/exportar       → todo junto en un archivo: modo=resumen|completo, formato=json|xlsx|csv (ZIP con un CSV por tabla)
+// GET /api/consulta/ver            → lo mismo en una página HTML: modo=resumen|completo, o mes=AAAA-MM (ventas diarias)
+// GET /api/consulta/registro       → quién consultó y exportó (solo admin, con su sesión)
 // Entra un usuario del portal (admin o solo lectura) con su sesión, o una clave de servicio en Authorization: Bearer.
 // PUT /api/consulta/reglas (solo admin, con su sesión) → horario de Fineglass y feriados o cierres por unidad
 import { handler, json, readBody, requireUser, HttpError } from '../lib/auth.mjs';
 import { getJSON, setJSON } from '../lib/store.mjs';
 import { requireCredencial } from '../lib/credenciales.mjs';
 import { consolidado } from '../lib/consulta.mjs';
+import { MODOS, aExcel, aHtml, aJson, aZip, armar, htmlError } from '../lib/consulta-exportar.mjs';
+import { leerRegistro, registrar } from '../lib/registro.mjs';
 import { leerConfig, todosLosTickets } from '../lib/tickets.mjs';
 import { RUTAS, aCsv, consultaTickets, mesPedido, reglasDe, validarParametros, buscarSucursal } from '../lib/consulta-datos.mjs';
 
@@ -14,6 +19,49 @@ const SEGURIDAD = { 'x-content-type-options': 'nosniff', vary: 'Authorization, C
 
 // Si viene el encabezado Authorization vale solo esa clave: una clave mala nunca cae en la sesión.
 const autorizar = (req) => (req.headers.has('authorization') ? requireCredencial(req) : requireUser(req, ['admin', 'lectura']));
+
+// Las tablas juntas, todas de la misma versión: si se publica algo mientras se leen las ventas diarias, se empieza de nuevo.
+async function juntar(opciones, meses) {
+  for (let i = 0; i < 3; i++) {
+    const g = await consolidado();
+    const pedidos = meses(g.c);
+    const leidos = await Promise.all(pedidos.map((m) => getJSON(`sucursales/${m}`)));
+    if ((await consolidado()).version === g.version) return armar(g, { ...opciones, diarios: Object.fromEntries(pedidos.map((m, j) => [m, leidos[j]?.filas || []])) });
+  }
+  throw new HttpError(503, 'Se están cargando datos en este momento. Probá de nuevo en un minuto.');
+}
+const soloEstos = (q, ...ok) => { const mal = Object.keys(q).filter((k) => !ok.includes(k)); if (mal.length) throw new HttpError(400, `Parámetro no reconocido: ${mal.map((x) => x.slice(0, 30)).join(', ')}. Acepta: ${ok.join(', ')}.`); };
+
+const ARCHIVOS = { json: ['application/json; charset=utf-8', 'json', aJson], xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', aExcel], csv: ['application/zip', 'zip', aZip] };
+async function exportar(q) {
+  soloEstos(q, 'modo', 'formato');
+  const { modo = 'resumen', formato = 'json' } = q;
+  if (!MODOS.includes(modo)) throw new HttpError(400, `El modo puede ser: ${MODOS.join(' o ')}.`);
+  if (!Object.hasOwn(ARCHIVOS, formato)) throw new HttpError(400, 'El formato puede ser json, xlsx o csv.');
+  const [tipo, ext, hacer] = ARCHIVOS[formato];
+  const x = await juntar({ modo }, mesesDe(modo));
+  return new Response(hacer(x), { headers: { ...SEGURIDAD, 'content-type': tipo, 'cache-control': 'no-store', 'content-disposition': `attachment; filename="fineza-${modo}-${x.metadata.corte_empresa || x.metadata.corte_sucursales || 'sin-datos'}.${ext}"` } });
+}
+const mesesDe = (modo) => (c) => { const l = Object.keys(c.dia_semana); return modo === 'completo' ? l : l.filter((m) => m === c.mes_sucursales); };
+
+const pagina = (html, status = 200) => new Response(html, { status, headers: { ...SEGURIDAD, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
+async function ver(req, q, context) {
+  try {
+    const quien = await autorizar(req);
+    soloEstos(q, 'modo', 'mes');
+    const { modo = 'resumen', mes } = q;
+    if (!MODOS.includes(modo)) throw new HttpError(400, `El modo puede ser: ${MODOS.join(' o ')}.`);
+    await registrar(context, quien, 'ver', { detalle: `Página de datos para IA, ${mes ? `ventas diarias ${mes.slice(0, 7)}` : modo}` });
+    if (!mes) return pagina(aHtml(await juntar({ modo }, modo === 'completo' ? () => [] : mesesDe(modo))));
+    const x = await juntar({ modo: 'completo' }, (c) => { if (!Object.hasOwn(c.dia_semana, mes)) throw new HttpError(404, 'No hay ventas diarias de ese mes.'); return [mes]; });
+    const nombres = new Map(x.tablas.find((t) => t.id === 'sucursales').filas.map((s) => [s.sucursal_id, s.sucursal]));
+    const diarias = x.tablas.find((t) => t.id === 'ventas_diarias');
+    return pagina(aHtml({ metadata: x.metadata, tablas: [{ ...diarias, titulo: `Ventas diarias por sucursal, ${mes}`, filas: diarias.filas.map((f) => ({ fecha: f.fecha, sucursal: nombres.get(f.sucursal_id), venta: f.venta })) }] }, { mes }));
+  } catch (err) {
+    if (!(err instanceof HttpError)) throw err;
+    return pagina(htmlError(err.message), err.status);
+  }
+}
 
 export default handler(async (req, context) => {
   const url = new URL(req.url);
@@ -26,17 +74,28 @@ export default handler(async (req, context) => {
     return json({ reglas });
   }
   if (req.method !== 'GET') throw new HttpError(405, 'Esta consulta es de solo lectura.');
+  const q = Object.fromEntries([...url.searchParams].map(([k, v]) => [k, v.trim()]).filter(([, v]) => v !== ''));
+  if (recurso === 'ver') return ver(req, q, context);
+  if (recurso === 'registro') { await requireUser(req, ['admin']); return json({ registro: await leerRegistro() }); }
   const quien = await autorizar(req);
 
   if (!recurso) {
     return json({
       nombre: 'Consulta ejecutiva · FINEZA S.A.', moneda: 'PYG',
-      rutas: Object.entries(RUTAS).map(([r, x]) => ({ ruta: `/api/consulta/${r}`, para: x.que, parametros: [...x.params, 'formato'] })),
+      rutas: Object.entries(RUTAS).map(([r, x]) => ({ ruta: `/api/consulta/${r}`, para: x.que, parametros: [...x.params, 'formato'] })).concat([
+        { ruta: '/api/consulta/exportar', para: 'Todas las tablas juntas en un archivo, de una misma publicación.', parametros: ['modo', 'formato'] },
+        { ruta: '/api/consulta/ver', para: 'Las mismas tablas en una página HTML.', parametros: ['modo', 'mes'] },
+      ]),
     }, 200, SEGURIDAD);
   }
+  if (recurso === 'exportar') {
+    const r = await exportar(q);
+    await registrar(context, quien, 'exportar', { exporta: true, detalle: `${q.modo || 'resumen'}, ${q.formato || 'json'}` });
+    return r;
+  }
   if (!Object.hasOwn(RUTAS, recurso)) throw new HttpError(404, 'Esa consulta no existe. La lista está en /api/consulta.');
-  const q = Object.fromEntries([...url.searchParams].map(([k, v]) => [k, v.trim()]).filter(([, v]) => v !== ''));
   validarParametros(recurso, q);
+  await registrar(context, quien, recurso, q.formato === 'csv' ? { exporta: true, detalle: `${recurso}, csv` } : {});
 
   let r, base;
   if (recurso === 'tickets') {
