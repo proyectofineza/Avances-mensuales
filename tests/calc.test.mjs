@@ -1,7 +1,7 @@
 // Pruebas de las reglas de cálculo: node tests/calc.test.mjs
 import assert from 'node:assert/strict';
 import {
-  diasOperativos, calcUnidad, calcularReporte, estado, normalizarReporte, validarReporte,
+  diasOperativos, calcUnidad, calcularReporte, planRestante, estado, normalizarReporte, validarReporte,
   mesAnterior, mismoMesAnioAnterior, fmtVar, fmtMillones, fmtPct, fmtFecha, fmtCI, nombreMes,
 } from '../public/js/calc.js';
 
@@ -188,4 +188,21 @@ assert.deepEqual(normalizarReporte({ corte: '2026-12-02', fijos: [{ nombre: 'X',
   assert.equal(calcularReporte(base).total.fijos, 0); // sin la lista no se inventan
 }
 
+// Feriados de Fineglass: diciembre 2026 tiene 20 días hábiles (sin el 7, el 8 y el 25) y el 23 es el 15.
+{
+  const rep = (corte, extra = {}) => calcularReporte({ corte, obj: { may: 100, min: 100, fgl: 300, fbt: 100 }, real: { may: 50, min: 50, fgl: 150, fbt: 50 }, ...extra });
+  const dias = (x) => [x.unidades.fgl.diasOperados, x.unidades.fgl.diasMes];
+  assert.deepEqual(dias(rep('2026-12-23')), [15, 20]);
+  assert.deepEqual(dias(rep('2026-12-22')), [14, 20]);
+  assert.equal(rep('2026-12-23').unidades.fgl.proyeccion, 150 / 15 * 20);
+  assert.deepEqual(dias(rep('2026-12-23', { feriados: [] })), [17, 23], 'la lista del reporte manda');
+  assert.deepEqual(dias(rep('2026-11-30')), [21, 21], 'los otros meses no cambian');
+  for (const id of ['may', 'min', 'fbt']) assert.deepEqual(rep('2026-12-23').unidades[id], rep('2026-12-23', { feriados: [] }).unidades[id], `${id} no cambia`);
+  // Con fechas especiales en el mes también se saltean, y el plan no les pide venta.
+  assert.equal(rep('2026-12-23', { especiales: [{ fecha: '2026-12-24', factor: 1 }] }).unidades.fgl.ritmoIdeal, 0.75);
+  const plan = planRestante({ corte: '2026-12-23', obj: { fgl: 300 }, real: { fgl: 150 } }).unidades.fgl.dias;
+  assert.equal(plan.find((d) => d.fecha === '2026-12-25').monto, 0); assert.equal(plan.filter((d) => d.monto > 0).length, 5);
+  assert.deepEqual(normalizarReporte({ corte: '2026-12-23' }).feriados, ['2026-12-07', '2026-12-08', '2026-12-25']);
+  assert.deepEqual(normalizarReporte({ feriados: ['2027-01-01', 'x', 5, '2027-01-01'] }).feriados, ['2027-01-01']);
+}
 console.log('calc: todas las pruebas pasaron');

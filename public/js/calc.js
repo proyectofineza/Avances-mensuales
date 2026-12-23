@@ -24,20 +24,31 @@ export function parseCorte(corte) {
   return { y, m: mo, d };
 }
 
-function esOperativo(y, m, d, calendario) {
+// Feriados de Fineglass: días de lunes a viernes en que no trabaja. No cuentan como operativos ni en el mes ni en lo
+// transcurrido. Las demás unidades abren igual (si venden distinto, va como fecha especial). Un reporte guardado antes
+// de que existiera la lista usa estos.
+export const FERIADOS_INICIALES = ['2026-12-07', '2026-12-08', '2026-12-25'];
+export const MAX_FERIADOS = 100;
+export function normalizarFeriados(src) {
+  if (!Array.isArray(src)) return [...FERIADOS_INICIALES];
+  return [...new Set(src.filter((f) => typeof f === 'string' && parseCorte(f)))].sort().slice(-MAX_FERIADOS);
+}
+
+function esOperativo(y, m, d, calendario, feriados = FERIADOS_INICIALES) {
   if (calendario !== 'lun-vie') return true;
+  if (feriados.includes(fechaIso(y, m, d))) return false;
   const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   return wd >= 1 && wd <= 5;
 }
 
 // Días operativos del mes: hasta el corte (inclusive) y en total.
-export function diasOperativos(corte, calendario = 'lun-dom') {
+export function diasOperativos(corte, calendario = 'lun-dom', feriados = FERIADOS_INICIALES) {
   const c = parseCorte(corte);
   if (!c) return { operados: 0, mes: 0 };
   const ultimo = new Date(Date.UTC(c.y, c.m, 0)).getUTCDate();
   let operados = 0, mes = 0;
   for (let d = 1; d <= ultimo; d++) {
-    if (!esOperativo(c.y, c.m, d, calendario)) continue;
+    if (!esOperativo(c.y, c.m, d, calendario, feriados)) continue;
     mes++;
     if (d <= c.d) operados++;
   }
@@ -78,11 +89,11 @@ export function hayEspeciales(corte, especiales) {
 
 // Peso de cada día del mes para una unidad: 0 si no opera; Minorista (ponderada) según el día de la
 // semana y el resto 1; todo multiplicado por el factor de la fecha especial, si la hay.
-function pesador(u, pesos = PESOS_MINORISTA, especiales = []) {
+function pesador(u, pesos = PESOS_MINORISTA, especiales = [], feriados = FERIADOS_INICIALES) {
   const porWd = Object.fromEntries(DIAS_SEMANA.map((d) => [d.wd, Number(pesos?.[d.k]) || 0]));
   const esp = mapaEspeciales(especiales);
   return (y, m, d) => {
-    if (!esOperativo(y, m, d, u.calendario)) return 0;
+    if (!esOperativo(y, m, d, u.calendario, feriados)) return 0;
     const base = u.ponderado ? porWd[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] : 1;
     return base * (esp.get(fechaIso(y, m, d)) ?? 1);
   };
@@ -168,10 +179,10 @@ export function diasUnidad(data, u) {
     const mes = Math.max(Number(m.mes) || 0, 0);
     if (mes > 0) return { operados: Math.min(Math.max(Number(m.curso) || 0, 0), mes), mes };
   }
-  const dias = diasOperativos(data.corte, u.calendario);
+  const dias = diasOperativos(data.corte, u.calendario, data.feriados);
   // Minorista siempre se pondera; las demás, solo si el mes tiene fechas especiales.
   if (u.ponderado || hayEspeciales(data.corte, data.especiales)) {
-    dias.fraccion = fraccionCon(data.corte, pesador(u, data.pesos || PESOS_MINORISTA, data.especiales));
+    dias.fraccion = fraccionCon(data.corte, pesador(u, data.pesos || PESOS_MINORISTA, data.especiales, data.feriados));
   }
   return dias;
 }
@@ -243,7 +254,7 @@ export function planRestante(data, { meta = 1, pronostico = null, ajuste = AJUST
     const real = Number(data.real?.[u.id]) || 0;
     const objetivo = (Number(data.obj?.[u.id]) || 0) * meta;
     const faltante = Math.max(objetivo - real, 0);
-    const base = pesador(u, data.pesos || PESOS_MINORISTA, data.especiales);
+    const base = pesador(u, data.pesos || PESOS_MINORISTA, data.especiales, data.feriados);
     const conClima = u.ponderado && clima.size;
     const peso = (f) => {
       const w = base(c.y, c.m, f.d);
@@ -252,7 +263,7 @@ export function planRestante(data, { meta = 1, pronostico = null, ajuste = AJUST
     };
     let suma = fechas.reduce((s, f) => s + peso(f), 0);
     // Si los días que quedan pesan 0, se reparte en partes iguales entre los operativos.
-    const pesoFinal = suma > 0 ? peso : (f) => (esOperativo(c.y, c.m, f.d, u.calendario) ? 1 : 0);
+    const pesoFinal = suma > 0 ? peso : (f) => (esOperativo(c.y, c.m, f.d, u.calendario, data.feriados) ? 1 : 0);
     if (suma <= 0) suma = fechas.reduce((s, f) => s + pesoFinal(f), 0);
     unidades[u.id] = armar(real, objetivo, (f) => (suma > 0 ? faltante * pesoFinal(f) / suma : 0),
       (f) => (conClima && llueve(f) !== null ? { lluvia: llueve(f) } : {}));
@@ -432,6 +443,7 @@ export function normalizarReporte(src = {}) {
     dias,
     pesos: normalizarPesos(src.pesos),
     especiales: normalizarEspeciales(src.especiales),
+    feriados: normalizarFeriados(src.feriados),
     comp: { ant: montos(src.comp?.ant), aa: montos(src.comp?.aa) },
     fijos: normalizarFijos(src.fijos),
   };

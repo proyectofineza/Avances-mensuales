@@ -29,7 +29,7 @@ Ingreso con **cédula de identidad (CI) + PIN numérico**.
 |-------|--------------------|-----------|------------------------|
 | `may` | Mayorista          | Baratote  | Lunes a domingo        |
 | `min` | Minorista          | Baratote  | Lunes a domingo        |
-| `fgl` | Fineglass          | —         | Lunes a viernes        |
+| `fgl` | Fineglass          | —         | Lunes a viernes, sin feriados |
 | `fbt` | Fineboats          | —         | Lunes a domingo        |
 
 Baratote se muestra como **general** (suma de Mayorista + Minorista) y **por canal**. Cada canal tiene su propio objetivo; el objetivo general de Baratote es la suma de ambos.
@@ -68,7 +68,7 @@ necesarioDia  = faltante / diasRestantes      (0 si no quedan días)
 promedioDia   = real / diasOperados
 ```
 
-"Días operativos" depende de la unidad (tabla de la sección 3). Fineglass solo cuenta lunes a viernes.
+"Días operativos" depende de la unidad (tabla de la sección 3). Fineglass solo cuenta lunes a viernes, sin los feriados del reporte (`feriados`, se cargan en Cargar ventas; si el reporte no trae la lista valen `FERIADOS_INICIALES`).
 
 **Totales**: real total = suma de las 4 unidades; objetivo total = suma; proyección total = **suma de las proyecciones de cada unidad** (no recalcular con días, porque Fineglass tiene otro calendario). El "ritmo ideal a hoy" del KPI total usa calendario lunes a domingo.
 

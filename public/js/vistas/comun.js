@@ -5,7 +5,7 @@ export const $ = (id) => document.getElementById(id);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const ROL_TEXTO = { admin: 'Administrador', comercial: 'Comercial', moderador: 'Moderador de tickets', lectura: 'Solo lectura' };
 export const CAL_CORTO = { 'lun-dom': 'lun a lun', 'lun-vie': 'lun a vie' };
-export const CAL_LARGO = { 'lun-dom': 'lunes a lunes', 'lun-vie': 'lunes a viernes' };
+export const CAL_LARGO = { 'lun-dom': 'lunes a lunes', 'lun-vie': 'lunes a viernes, sin feriados' };
 
 // Color de cada unidad: fuerte = venta real, claro = proyección (el mismo color, translúcido,
 // para que funcione en el tema oscuro y en el claro). Los valores viven en el CSS.

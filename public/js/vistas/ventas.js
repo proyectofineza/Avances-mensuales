@@ -1,6 +1,6 @@
 // Vista "Cargar ventas" (admin): formulario del reporte, borrador, publicación y avisos de Teams.
 import * as API from '../api.js';
-import { UNIDADES, IDS, DIAS_SEMANA, PESOS_MINORISTA, calcularReporte, normalizarEspeciales, diasOperativos, diasUnidad, normalizarReporte, validarReporte, mesAnterior, mismoMesAnioAnterior, fmtMiles, fmtPct, fmtFecha, fmtDiaMes, fmtFechaHora, nombreMes, hoyAsuncion, ultimoDiaDelMes, esUltimoDiaDelMes, sumaFijos, MAX_FIJOS } from '../calc.js';
+import { UNIDADES, IDS, DIAS_SEMANA, PESOS_MINORISTA, calcularReporte, normalizarEspeciales, normalizarFeriados, diasOperativos, diasUnidad, normalizarReporte, validarReporte, mesAnterior, mismoMesAnioAnterior, fmtMiles, fmtPct, fmtFecha, fmtDiaMes, fmtFechaHora, nombreMes, hoyAsuncion, ultimoDiaDelMes, esUltimoDiaDelMes, sumaFijos, MAX_FIJOS } from '../calc.js';
 import { resumirMes, pesoSemana, ultimoDiaCompleto } from '../sucursales.js';
 import { $, CAL_CORTO, DIA_CORTO, esc, handleError, showMsg, showNotice, state, sumarDias, wdDe } from './comun.js';
 
@@ -74,6 +74,23 @@ export function setupVentas() {
     if (!e.target.closest('[data-usar-sugeridos]') || !state.pesosSugeridos) return;
     state.draft.pesos = { ...state.pesosSugeridos.pesos };
     fillPesos();
+    onDraftChange();
+  });
+
+  // Feriados de Fineglass
+  $('btn-fer-agregar').addEventListener('click', () => {
+    const f = $('fer-fecha').value;
+    if (!f) { $('fer-fecha').focus(); return; }
+    state.draft.feriados = normalizarFeriados([...state.draft.feriados, f]);
+    $('fer-fecha').value = '';
+    fillDias();
+    onDraftChange();
+  });
+  $('fer-lista').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-fer-borrar]');
+    if (!b) return;
+    state.draft.feriados = state.draft.feriados.filter((f) => f !== b.dataset.ferBorrar);
+    fillDias();
     onDraftChange();
   });
 
@@ -166,7 +183,7 @@ export function setupVentas() {
     if (d.dias.modo === 'manual') {
       for (const u of UNIDADES) {
         if (!d.dias[u.id].mes) {
-          const a = diasOperativos(d.corte, u.calendario);
+          const a = diasOperativos(d.corte, u.calendario, d.feriados);
           d.dias[u.id] = { mes: a.mes, curso: a.operados };
         }
       }
@@ -451,12 +468,18 @@ export function fillDias() {
     if (manual) {
       v = d.dias[u.id][el.dataset.dias];
     } else {
-      const a = diasOperativos(d.corte, u.calendario);
+      const a = diasOperativos(d.corte, u.calendario, d.feriados);
       v = el.dataset.dias === 'mes' ? a.mes : a.operados;
     }
     el.value = v ? String(v) : '';
     el.disabled = !manual;
   });
+  // Los del mes de corte (en el sábado o domingo no cambian nada) y los que vienen.
+  const mes = (d.corte || '').slice(0, 7);
+  const a = diasOperativos(d.corte, 'lun-vie', d.feriados);
+  const lista = d.feriados.filter((f) => f.slice(0, 7) >= mes);
+  $('fer-lista').innerHTML = `${lista.length ? `<ul class="fer-lista">${lista.map((f) => `<li>${DIA_CORTO[wdDe(f)]} ${fmtFecha(f)} <button class="btn btn-sm" type="button" data-fer-borrar="${esc(f)}" aria-label="Quitar el feriado del ${fmtFecha(f)}">Quitar</button></li>`).join('')}</ul>` : '<p class="muted small" style="margin:0">No hay feriados cargados desde este mes.</p>'}
+    <p class="muted small" style="margin:8px 0 0">${manual ? 'Los días están en manual: los feriados no se usan.' : `Con esta fecha de corte, Fineglass va por el día <b>${a.operados} de ${a.mes}</b>.`}</p>`;
   $('lbl-ant').textContent = mesAnterior(d.corte) || '—';
   $('lbl-aa').textContent = mismoMesAnioAnterior(d.corte) || '—';
 }

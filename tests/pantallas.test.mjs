@@ -541,7 +541,7 @@ try {
     await adm.quieta();
     const clave = await textoDe(adm, '#ce-clave-valor');
     assert.match(clave, /^fza_/);
-    const estado = () => adm.eval(`fetch('/api/consulta/resumen', { credentials: 'omit', headers: { authorization: 'Bearer ${clave}' } }).then((r) => r.status)`);
+    const estado = () => adm.eval(`fetch('/api/consulta/resumen', { credentials: 'omit', headers: { authorization: 'Bearer ${clave}' } }).then((r) => r.text().then(() => r.status))`);
     assert.equal(await estado(), 200);
     await adm.eval(`document.querySelector('[data-ce-clave="ocultar"]').click()`);
     await adm.quieta();
@@ -550,6 +550,21 @@ try {
     await adm.quieta();
     assert.equal(await estado(), 401);
     adm.errores.length = 0; // el 401 esperado
+  });
+  await prueba(adm, 'admin · feriados de Fineglass en Cargar ventas', async () => {
+    await irA(adm, '#ventas');
+    const poner = (f) => adm.eval(`(() => { const x = document.getElementById('corte'); x.value = '${f}'; x.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    const antes = await adm.eval(`document.getElementById('corte').value`);
+    await poner('2026-12-23');
+    assert.match(await textoDe(adm, '#fer-lista'), /día 15 de 20/);
+    await adm.eval(`(() => { document.getElementById('fer-fecha').value = '2026-12-31'; document.getElementById('btn-fer-agregar').click(); })()`);
+    assert.match(await textoDe(adm, '#fer-lista'), /31\/12\/2026[\s\S]*día 15 de 19/);
+    await adm.eval(`document.querySelector('[data-fer-borrar="2026-12-31"]').click()`);
+    assert.match(await textoDe(adm, '#fer-lista'), /día 15 de 20/);
+    await poner(antes);
+    await adm.quieta();
+    await irA(adm, '#consulta');
+    await adm.quieta();
   });
   await prueba(adm, 'admin · feriado de Fineglass desde Días operativos', async () => {
     await adm.eval(`(() => { document.getElementById('ce-cierre-fecha').value = '2026-12-08'; document.querySelectorAll('[name="ce-cierre-u"]').forEach((x) => { x.checked = x.value === 'fgl'; }); document.querySelector('#ce-reglas-form button[value="cierre"]').click(); })()`);
@@ -600,7 +615,7 @@ try {
     await lec.eval(`(() => { const s = document.getElementById('ce-ciudad'); s.value = 'LUQUE'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await lec.quieta();
     assert.deepEqual(await lec.eval(`[...new Set([...document.querySelectorAll('#ce-sucursales tbody tr td:nth-child(2)')].map((x) => x.textContent))]`), ['LUQUE']);
-    assert.equal(await lec.eval(`fetch(document.querySelector('#ce-sucursales a').href).then((r) => r.status + r.headers.get('content-type'))`), '200text/csv; charset=utf-8');
+    assert.equal(await lec.eval(`fetch(document.querySelector('#ce-sucursales a').href).then((r) => r.text().then(() => r.status + r.headers.get('content-type')))`), '200text/csv; charset=utf-8');
   });
   await prueba(lec, 'solo lectura · exporta los datos para IA y abre la página', async () => {
     await lec.eval(`(() => { window.__bajado = null; const o = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__bajado = this.download; else o.call(this); }; document.getElementById('ce-exp-formato').value = 'xlsx'; document.getElementById('ce-exportar').click(); })()`);

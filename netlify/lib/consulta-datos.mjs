@@ -6,7 +6,7 @@
 import { HttpError } from './auth.mjs';
 import { conComparativa } from './meses.mjs';
 import {
-  UNIDADES, IDS, PESOS_MINORISTA, calcularReporte, esUltimoDiaDelMes, fmtFecha, estado, mapaEspeciales, parseCorte, sumaFijos, fraccionPonderada,
+  UNIDADES, IDS, PESOS_MINORISTA, calcularReporte, esUltimoDiaDelMes, fmtFecha, estado, mapaEspeciales, normalizarFeriados, parseCorte, sumaFijos, fraccionPonderada,
 } from '../../public/js/calc.js';
 import { NO_MINORISTA, normalizarSucursal, resumirMes, ultimoDiaCompleto, avanceSucursales, alertasSucursales, bajoLaLupa, zonaSugerida } from '../../public/js/sucursales.js';
 import { mesPrevio, mesAnioAnterior, SIN_SUPERVISOR } from '../../public/js/reportes.js';
@@ -14,7 +14,7 @@ import { VISTAS_UNIDAD, valorUnidad, resumenAnual, metaAnual } from '../../publi
 import { consultaAnalisis, tendencia } from './consulta-analisis.mjs';
 import { PRIORIDADES, ESTADOS, estaAbierto, estaVencido } from '../../public/js/tickets.js';
 
-export const ESQUEMA = 2;
+export const ESQUEMA = 3;
 const SIN_CIUDAD = 'SIN CIUDAD';
 const DIAS_SIN_CARGA_MAX = 3; // con más días sin cargar, un mes pasado no se toma como cierre (hasta 3 pueden ser feriados)
 const MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -62,6 +62,7 @@ const enAsuncion = (iso) => {
 export function revisarDias(rep, history, reglas) {
   const r = calcularReporte(rep);
   const especiales = mapaEspeciales(rep.especiales);
+  const feriados = normalizarFeriados(rep.feriados);
   const mes = rep.corte.slice(0, 7);
   const pub = rep.publicadoEn ? enAsuncion(rep.publicadoEn) : null;
   const previos = (history || []).filter((h) => h.corte < rep.corte).sort((a, b) => b.corte.localeCompare(a.corte));
@@ -73,7 +74,7 @@ export function revisarDias(rep, history, reglas) {
     // Hasta cuándo hay ventas incorporadas: la primera publicación que ya tenía este mismo acumulado.
     let hasta = real > 0 ? rep.corte : null;
     if (!u.referencial && hasta) for (const h of previos) { if ((Number(h.real?.[u.id]) || 0) !== real) break; hasta = h.corte; }
-    const cerrado = (f) => especiales.get(f) === 0 || reglas.cierres.some((c) => c.fecha === f && c.unidades.includes(u.id));
+    const cerrado = (f) => especiales.get(f) === 0 || (u.calendario === 'lun-vie' && feriados.includes(f)) || reglas.cierres.some((c) => c.fecha === f && c.unidades.includes(u.id));
     const opera = (f) => {
       const wd = new Date(`${f}T12:00:00Z`).getUTCDay();
       return !(u.calendario === 'lun-vie' && (wd === 0 || wd === 6)) && !cerrado(f);
@@ -225,8 +226,8 @@ export function construir(f) {
   for (const [a, m] of Object.entries(f.metas || {})) if (Number.isFinite(m?.crecimiento)) empresa.metas[a] = m.crecimiento;
   if (f.published?.corte) {
     const p = conComparativa(f.published, cerradosU);
-    const { corte, real, obj, dias, pesos, especiales, comp, fijos, publicadoEn } = p;
-    empresa.publicado = { corte, real, obj, dias, pesos, especiales: (especiales || []).map(({ fecha, factor }) => ({ fecha, factor })), comp, fijos, publicadoEn };
+    const { corte, real, obj, dias, pesos, especiales, feriados, comp, fijos, publicadoEn } = p;
+    empresa.publicado = { corte, real, obj, dias, pesos, especiales: (especiales || []).map(({ fecha, factor }) => ({ fecha, factor })), feriados: normalizarFeriados(feriados), comp, fijos, publicadoEn };
     const rev = revisarDias(p, f.histories?.[corte.slice(0, 7)], reglas);
     empresa.dias = rev.unidades;
     alertas.push(...rev.alertas);

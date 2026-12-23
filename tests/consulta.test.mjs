@@ -347,7 +347,7 @@ assert.throws(() => ruta('sucursales', { unidad: 'fgl' }), /Minorista/);
 
 // Reglas operativas: solo avisan.
 {
-  const dia = (corte, publicadoEn, extra = {}) => ({ ...normalizarReporte({ corte, obj: { may: 1e9, min: 1e9, fgl: 1e9, fbt: 1e9 }, real: { may: 5e8, min: 5e8, fgl: 5e8, fbt: 5e8 }, ...extra }), publicadoEn });
+  const dia = (corte, publicadoEn, extra = {}) => ({ ...normalizarReporte({ corte, obj: { may: 1e9, min: 1e9, fgl: 1e9, fbt: 1e9 }, real: { may: 5e8, min: 5e8, fgl: 5e8, fbt: 5e8 }, feriados: [], ...extra }), publicadoEn });
   const rg = D.normalizarReglas(null);
   assert.deepEqual(rg, { fgl: { desde: '07:00', hasta: '17:00' }, cierres: [] });
   // Martes 22/12 publicado el miércoles: todo coincide.
@@ -361,6 +361,10 @@ assert.throws(() => ruta('sucursales', { unidad: 'fgl' }), /Minorista/);
   assert.deepEqual([fer.unidades.fgl.dias_operados_reglas, fer.unidades.fgl.dias_mes_reglas, fer.unidades.may.dias_operados_reglas], [15, 22, 22]);
   assert.equal(fer.alertas.length, 1);
   // Venta que no cambia desde el corte anterior: ese día no cuenta como incorporado (Fineboats no avisa: es referencial).
+  // Los feriados de Fineglass del reporte cuentan igual en el portal y en las reglas: sin aviso.
+  const conF = D.revisarDias(dia('2026-12-23', '2026-12-24T12:00:00Z', { feriados: undefined }), [], rg);
+  assert.deepEqual([conF.unidades.fgl.dias_operados_portal, conF.unidades.fgl.dias_mes_portal, conF.unidades.fgl.dias_operados_reglas, conF.unidades.fgl.dias_mes_reglas], [15, 20, 15, 20]);
+  assert.ok(!conF.alertas.some((a) => a.unidad === 'fgl' && a.tipo === 'dias_incoherentes'));
   const quieta = D.revisarDias(dia('2026-12-22', '2026-12-23T12:00:00Z'), [{ corte: '2026-12-21', real: { may: 5e8, min: 4e8, fgl: 4e8, fbt: 5e8 } }], rg);
   assert.equal(quieta.unidades.may.ventas_incorporadas_hasta, '2026-12-21');
   assert.deepEqual(quieta.alertas.map((a) => a.unidad), ['may']);

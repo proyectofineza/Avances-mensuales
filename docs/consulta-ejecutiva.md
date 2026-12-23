@@ -140,7 +140,7 @@ Los porcentajes son números (95.31 = 95,31 %). `null` significa **sin dato**, n
 - **Rankings:** solo sucursales activas. Barrio Obrero se excluye siempre; si no está marcada como cerrada en Sucursales, hay una alerta para marcarla.
 - **Sucursal con objetivo y sin ventas:** cuenta en los totales y tiene una alerta alta. La pestaña Supervisores no la suma, así que ahí el cumplimiento puede dar distinto.
 - **CENTRAL** es Mayorista: no figura entre las sucursales.
-- **Fineglass:** lunes a viernes, de 07:00 a 17:00. El horario, los feriados y los cierres por unidad se configuran en Consulta ejecutiva → Días operativos.
+- **Fineglass:** lunes a viernes, de 07:00 a 17:00. Sus feriados se cargan en Cargar ventas y no cuentan como días operativos. El horario y otros cierres, que solo generan avisos, están en Consulta ejecutiva → Días operativos.
 - **Días incoherentes:** se avisan en `/alertas`; no cambian la proyección ni lo cargado a mano.
 - **Actualización:** automática al publicar, al cargar ventas y al cambiar objetivos, supervisores, cierres o historial. Un borrador sin publicar no se ve.
 - **Tickets:** solo cantidades. Nunca salen títulos, textos, personas ni teléfonos.
@@ -170,5 +170,5 @@ La tabla `calidad_datos` y `/resumen` (`conciliacion_minorista`) dicen en cada p
 ## 6. Límites actuales
 
 - El portal guarda **una sola fecha de corte** para todas las unidades. El corte real de cada una se estima.
-- Los feriados configurados acá solo generan avisos. Para que cambien la proyección se cargan como *fecha especial* en Cargar ventas.
+- Los feriados configurados acá solo generan avisos. Para que cambien la proyección se cargan en Cargar ventas: los de Fineglass en *Feriados de Fineglass*; los de las demás unidades, como *fecha especial*.
 - No hay productos, marcas, proveedores, cantidades (fase 2) ni costos, gastos o punto de equilibrio (fase 3).

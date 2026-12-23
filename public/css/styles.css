@@ -1783,3 +1783,9 @@ tr.sa-resaltada > td { animation: sa-resaltar 2.2s ease-out; }
 .ce-unidades input { width: auto; }
 @media (max-width: 600px) { .ce-ia-acciones { display: grid; grid-template-columns: 1fr 1fr; } .ce-ia-acciones .btn { grid-column: 1 / -1; } .ce-ranking { grid-template-columns: 1fr; } .ce-tabla { max-height: 440px; } }
 @media print { .ce-ia, .ce-filtros, #ce-admin { display: none !important; } .ce-tabla { max-height: none; overflow: visible; } }
+
+/* Feriados de Fineglass (Cargar ventas) */
+.fer-alta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.fer-alta input { width: auto; }
+.fer-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.fer-lista li { display: inline-flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; }
