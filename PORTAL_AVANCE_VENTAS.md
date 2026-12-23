@@ -241,7 +241,7 @@ El dashboard del comercial refresca solo cada 60 s (y al volver a la pestaña) p
 ### 9.3 Seguridad
 - PIN guardado con `crypto.scrypt` + salt aleatorio; comparación con `timingSafeEqual`.
 - Sesión: cookie `HttpOnly; Secure; SameSite=Lax`, token firmado con HMAC-SHA256 (`SESSION_SECRET`), expira en 12 h. El rol se verifica en **cada** función, nunca solo en el front.
-- Bloqueo tras 5 PIN fallidos durante 15 minutos.
+- Hasta 5 PIN equivocados por cada ventana de 15 minutos, en el portal y en el de sucursales (`netlify/lib/intentos.mjs`, blobs `intentos/<id>/<ventana>-<lugar>`). Cada intento se anota **antes** de comprobar el PIN y con escritura condicional (`onlyIfNew`, `@netlify/blobs` 10 o posterior): mandar muchos a la vez no lo evita. Restablecer el PIN destraba en el momento.
 - Primer admin: se crea desde variables de entorno si `users` está vacío.
 
 ### 9.4 Variables de entorno (Netlify → Site settings → Environment variables)

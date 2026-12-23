@@ -15,12 +15,11 @@ import {
   equipoDe, requireSucursal, getAcceso, setAcceso, nuevoId, cookieEquipo, cookieSesion, borrarSesion,
   registrarIntento, mensualDe,
 } from '../lib/sucursal-acceso.mjs';
+import { reservarIntento, errorBloqueo, BLOQUEO_MIN } from '../lib/intentos.mjs';
 import { vistaSucursal, uaEsCelular, leerPosicion, revisarUbicacion, PRECISION_GPS } from '../../public/js/portal-sucursal.js';
 import { normalizarPesos, normalizarEspeciales } from '../../public/js/calc.js';
 
 const MES_RE = /^\d{4}-\d{2}$/;
-const MAX_INTENTOS = 5;
-const BLOQUEO_MIN = 15;
 const MAX_CODIGOS_IP = 10;
 
 // Límite de códigos equivocados por conexión, para que no se puedan probar códigos al azar.
@@ -83,13 +82,10 @@ export default handler(async (req, context) => {
     const { acceso, equipo } = e;
     const body = await readBody(req);
     const pin = String(body.pin || '');
-    const ahora = Date.now();
     if (!acceso.activo) throw new HttpError(403, 'El acceso de esta sucursal está desactivado.');
     if (!acceso.pinHash) throw new HttpError(403, 'La sucursal todavía no tiene PIN. Avisá al administrador.');
-    if (acceso.bloqueadoHasta && Date.parse(acceso.bloqueadoHasta) > ahora) {
-      const min = Math.ceil((Date.parse(acceso.bloqueadoHasta) - ahora) / 60000);
-      throw new HttpError(429, `Demasiados intentos fallidos. Probá de nuevo en ${min} minuto${min === 1 ? '' : 's'}.`);
-    }
+    // El intento se anota antes de comprobar el PIN (ver lib/intentos.mjs). bloqueadoHasta es solo para que lo vea el administrador.
+    const intento = await reservarIntento(`sucursal:${acceso.sucursal}`, acceso.pinSalt);
     const fallar = async (status, motivo, extra = {}) => {
       registrarIntento(acceso, { equipo: equipo.nombre, ok: false, motivo, ...extra });
       await setAcceso(acceso.sucursal, acceso);
@@ -97,14 +93,13 @@ export default handler(async (req, context) => {
     };
 
     if (!/^\d{4,6}$/.test(pin) || !(await verifyPin(pin, acceso.pinHash, acceso.pinSalt))) {
-      acceso.intentosFallidos = (acceso.intentosFallidos || 0) + 1;
-      if (acceso.intentosFallidos >= MAX_INTENTOS) {
-        acceso.intentosFallidos = 0;
-        acceso.bloqueadoHasta = new Date(ahora + BLOQUEO_MIN * 60e3).toISOString();
-        await fallar(429, `Demasiados intentos fallidos. Probá de nuevo en ${BLOQUEO_MIN} minutos.`);
+      if (intento.ultimo) {
+        acceso.bloqueadoHasta = new Date(intento.hasta).toISOString();
+        await fallar(429, errorBloqueo(intento.hasta).message);
       }
       await fallar(401, 'PIN incorrecto.');
     }
+    await intento.olvidar();
 
     // Desde un celular hay que estar en el local (las computadoras no tienen GPS y no se les pide).
     let distancia = null;
@@ -114,7 +109,6 @@ export default handler(async (req, context) => {
       if (!r.ok) await fallar(403, r.motivo, { distancia });
     }
 
-    acceso.intentosFallidos = 0;
     acceso.bloqueadoHasta = null;
     equipo.ultimoIngreso = new Date().toISOString();
     registrarIntento(acceso, { equipo: equipo.nombre, ok: true, distancia });
