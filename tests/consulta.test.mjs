@@ -336,7 +336,7 @@ for (const [r, q] of [['historico', { detalle: 'diario', desde: '2025-03', hasta
   const doc = JSON.parse(readFileSync(new URL('../docs/consulta-ejecutiva.openapi.json', import.meta.url), 'utf8'));
   for (const [p, { get: g }] of Object.entries(doc.paths)) {
     const r = p.split('/').at(-1);
-    if (r === 'tickets') continue;
+    if (r === 'tickets' || !D.RUTAS[r]) continue; // las de pantallas: consulta-pantallas.test.mjs
     const fijo = r === 'sucursal' ? { buscar: 'capiata 1' } : {};
     for (const x of g.parameters) for (const val of [...(x.schema.enum || []), ...(x.schema.maximum ? [x.schema.maximum] : [])]) ruta(r, { ...fijo, [x.name]: String(val) });
   }

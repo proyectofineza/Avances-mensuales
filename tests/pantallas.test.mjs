@@ -641,6 +641,64 @@ try {
     await lec.quieta();
     assert.ok(await lec.eval(`!!document.querySelector('#ce-ranking table caption')`));
   });
+  // ---------- Preguntas del Directorio: lo que contesta la API es lo que se ve en la pantalla ----------
+  {
+    // Casos para que haya de todo: una sin venta reciente, una que cae, una que crece, una chica, un informe y otro corte.
+    const { getJSON, setJSON } = await import('../netlify/lib/store.mjs');
+    const mesD = servidor.datos.mes, d = await getJSON(`sucursales/${mesD}`), ultimo = Number(d.filas.reduce((a, f) => (f.fecha > a ? f.fecha : a), '').slice(8));
+    const [frena, cae, crece, chica] = servidor.datos.sucursales, dia = (f) => Number(f.fecha.slice(8));
+    d.filas = d.filas.filter((f) => !(f.sucursal === frena && dia(f) > ultimo - 5)).map((f) => ({ ...f, monto: Math.round(f.monto * (f.sucursal === chica ? 0.1 : f.sucursal === cae && dia(f) > ultimo - 7 ? 0.3 : f.sucursal === crece && dia(f) > ultimo - 7 ? 2.5 : 1)) }));
+    d.actualizado = new Date().toISOString();
+    await setJSON(`sucursales/${mesD}`, d);
+    await setJSON(`informes/${mesD}`, { mes: mesD, texto: '## Resumen\nTexto de prueba del informe.\n\n## Recomendaciones\nRevisar la zona.', publicado: new Date().toISOString(), por: 'Admin Prueba', basadoEn: d.actualizado });
+    await lec.ir(`${servidor.url}/app.html#dashboard`);
+    await lec.quieta();
+    // Espera a que la pantalla muestre todo lo que contestó la API (los números se animan al aparecer).
+    const igual = async (pregunta, hash, sel, ruta, esperado) => prueba(lec, `Directorio · ${pregunta}`, async () => {
+      await irA(lec, hash);
+      const datos = await lec.eval(`fetch('/api/consulta/${ruta}').then((r) => r.json()).then((r) => r.datos)`);
+      assert.ok(datos, 'la API no contestó');
+      const buscar = esperado(datos).map((x) => [x].flat().map((y) => String(y).replace(/\s+/g, ' ').toLowerCase()));
+      assert.ok(buscar.length, 'nada para comparar');
+      const fin = Date.now() + 6000;
+      let faltan;
+      do {
+        const t = (await lec.eval(`(document.querySelector(${JSON.stringify(sel)})?.textContent || '')`)).replace(/\s+/g, ' ').toLowerCase();
+        faltan = buscar.filter((x) => !x.some((y) => t.includes(y)));
+        if (faltan.length) await new Promise((ok) => setTimeout(ok, 100));
+      } while (faltan.length && Date.now() < fin);
+      assert.deepEqual(faltan, [], 'la API dice esto y la pantalla no lo muestra');
+    });
+    const { fmtMillones, fmtPct } = await import('../public/js/calc.js');
+    const enM = (dec) => (v) => (v / 1e6).toLocaleString('es-PY', { minimumFractionDigits: dec, maximumFractionDigits: dec }), M0 = enM(0), M1 = enM(1);
+    const M = fmtMillones, P = (v) => [v, v - 0.005, v + 0.005].map((x) => fmtPct(x / 100)); // la API da dos decimales y la pantalla uno: el redondeo puede caer a cualquiera de los dos lados
+    await igual('¿cuánto vendimos?', '#dashboard', '#dash', 'dashboard', ({ total: t, unidades }) => [P(t.avance_pct), P(t.proyeccion_pct), M(t.venta_mas_ingresos_fijos), M(t.proyeccion), ...unidades.flatMap((u) => [M(u.venta), P(u.proyeccion_pct)])]);
+    await igual('¿cuánto hay que vender por día?', '#dashboard', '#dash', 'plan', (x) => (x.disponible ? [M(x.resumen.falta_para_la_meta), M1(x.resumen.venta_diaria_necesaria), ...x.dias.flatMap((d) => (d.vender ? [M1(d.vender), M1(d.acumulado)] : []))] : ['plan']));
+    await igual('¿cómo cerró el mes anterior?', '#cierre', '#cierre-contenido', 'cierre', (x) => x.resultado_por_unidad.flatMap((u) => [M(u.resultado), P(u.cumplimiento_pct)]).concat(x.sucursales.las_que_mas_vendieron.map((s) => s.sucursal), M(x.sucursales.venta_minorista)));
+    await igual('¿cuál fue el mejor mes?', '#anual', '#anual-contenido', 'anual', (x) => [M(x.acumulado.venta), M0(x.mejor_mes.venta), M(x.proyeccion_anual.monto), ...x.para_igualar_anio_anterior.flatMap((u) => [M0(u.venta), M0(u.venta_anio_anterior), M0(u.falta)])]);
+    await igual('¿cuánto vende Minorista?', '#sucursales/resumen', '#suc-contenido', 'sucursales-resumen', (x) => [M(x.venta_minorista), M(x.mejor_dia.venta), M(x.avance_acumulado.proyeccion), P(x.avance_acumulado.proyeccion_pct), ...x.las_que_mas_venden.map((s) => s.sucursal)]);
+    await igual('¿qué dice el Informe IA?', '#sucursales/informe', '#suc-contenido', 'informe', (x) => x.secciones.flatMap((s) => [s.titulo, s.texto]));
+    await igual('¿cuál vende más?', '#sucursales/ranking', '#suc-contenido', 'ranking-portal', (x) => x.sucursales.flatMap((s) => [s.sucursal, M(s.venta), P(s.avance_pct), P(s.proyeccion_pct)]));
+    await igual('¿cuáles cumplen y crecen?', '#sucursales/matriz', '#suc-contenido', 'matriz', (x) => x.cuadrantes.flatMap((k) => [k.titulo, ...k.sucursales.slice(0, 3).map((s) => s.sucursal)]));
+    await igual('¿cómo va cada supervisor?', '#sucursales/supervisores', '#suc-contenido', 'supervisores', (x) => x.supervisores.flatMap((g) => [g.supervisor, M(g.venta), M(g.objetivo), P(g.proyeccion_pct)]));
+    await igual('¿cuánto vende cada ciudad?', '#sucursales/zonas', '#suc-contenido', 'ciudades', (x) => x.ciudades.flatMap((g) => [g.ciudad, M(g.venta), M(g.objetivo), P(g.proyeccion_pct)]));
+    await igual('mapa de calor', '#sucursales/calor', '#suc-contenido', 'calor', (x) => x.sucursales.map((s) => s.sucursal));
+    await igual('¿cómo fue ayer contra la semana pasada?', '#sucursales/comparar', '#suc-contenido', 'comparar', (x) => (x.total.venta_contra ? [M(x.total.venta), M(x.total.venta_contra), ...x.sucursales.map((s) => s.sucursal)] : [M(x.total.venta)]));
+    await igual('¿qué sucursales están en alerta?', '#sucursales/alertas', '#suc-contenido', 'alertas-portal', (x) => ['Sin venta en los últimos días', ...[...x.sin_venta_reciente, ...x.vienen_vendiendo_menos, ...x.vienen_creciendo, ...x.varios_dias_sin_venta.slice(0, 15)].map((s) => s.sucursal), ...x.vienen_vendiendo_menos.map((s) => P(Math.abs(s.variacion_de_participacion_pct)))]);
+    await igual('el número de alertas del globito', '#sucursales/alertas', '#suc-subtabs [data-sub="alertas"]', 'alertas-portal', (x) => [`Alertas${x.total_alertas || ''}`]);
+    await igual('¿cuáles venden menos de 50 millones?', '#sucursales/lupa', '#suc-contenido', 'lupa', (x) => [`${x.por_debajo} de ${x.sucursales_abiertas} sucursales`, M(x.venta_de_las_que_estan_por_debajo), P(x.parte_de_la_venta_minorista_pct), ...x.proyectan_por_debajo.map((s) => s.sucursal)]);
+    await igual('¿cuántos tickets hay por área?', '#tickets', '#tk-contenido', 'tickets', (x) => x.departamentos.filter((a) => a.abiertos).map((a) => a.departamento));
+    await prueba(lec, 'Directorio · la ficha de una sucursal', async () => {
+      await irA(lec, '#sucursales/ranking');
+      await lec.eval(`document.querySelector('#suc-contenido [data-suc="${cae}"]')?.click() ?? document.querySelector('#suc-contenido [data-suc]').click()`);
+      await lec.quieta();
+      const titulo = await textoDe(lec, '#suc-panel-titulo, #suc-panel h2');
+      const f = await lec.eval(`fetch('/api/consulta/ficha?buscar=' + encodeURIComponent(${JSON.stringify(titulo)})).then((r) => r.json()).then((r) => r.datos)`);
+      const cuerpo = (await lec.eval(`document.querySelector('#suc-panel-body').textContent`)).replace(/\s+/g, ' ');
+      for (const x of [M(f.venta), P(f.proyeccion_pct), P(f.avance_pct)]) assert.ok([x].flat().some((y) => cuerpo.includes(y.replace(/\s+/g, ' '))), `${titulo}: falta ${x}`);
+      await lec.tecla('Escape');
+    });
+  }
   await prueba(lec, 'solo lectura celular · Consulta ejecutiva sin desborde', async () => {
     await lec.tamano(375, 812, true);
     await irA(lec, '#consulta');

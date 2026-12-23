@@ -12,7 +12,7 @@ import { NO_MINORISTA, normalizarSucursal, resumirMes, ultimoDiaCompleto, avance
 import { mesPrevio, mesAnioAnterior, SIN_SUPERVISOR } from '../../public/js/reportes.js';
 import { VISTAS_UNIDAD, valorUnidad, resumenAnual, metaAnual } from '../../public/js/anual.js';
 import { consultaAnalisis, tendencia } from './consulta-analisis.mjs';
-import { PRIORIDADES, ESTADOS, estaAbierto, estaVencido } from '../../public/js/tickets.js';
+import { PRIORIDADES, ESTADOS, estaAbierto, estaVencido, resumenTickets } from '../../public/js/tickets.js';
 
 export const ESQUEMA = 4;
 const SIN_CIUDAD = 'SIN CIUDAD';
@@ -843,23 +843,37 @@ function consultaFiltros(c) {
 }
 
 // Tickets: solo cantidades por departamento, estado y urgencia. Sin títulos, textos, personas ni sucursales.
-export function consultaTickets(tickets, config, ahora = Date.now()) {
+export function consultaTickets(todos, config, ahora = Date.now(), q = {}) {
   const areas = new Map(config.areas.map((a) => [a.id, a.nombre]));
   const hace30 = ahora - 30 * 864e5;
   const nombre = (t) => areas.get(t.area) || 'Área eliminada';
-  const deps = [...new Set([...areas.values(), ...tickets.map(nombre)])];
+  const elegir = (k, lista, texto) => {
+    if (!q[k]) return null;
+    const x = lista.find((y) => plano(y.id) === plano(q[k]) || plano(y.nombre) === plano(q[k]));
+    if (!x) throw new HttpError(400, `${texto} puede ser: ${lista.map((y) => y.nombre).join(', ')}.`);
+    return x;
+  };
+  const todas = [...new Set([...areas.values(), ...todos.map(nombre)])];
+  const dep = elegir('departamento', todas.map((n) => ({ id: n, nombre: n })), 'El departamento');
+  const est = elegir('estado', ESTADOS, 'El estado'), urg = elegir('urgencia', PRIORIDADES, 'La urgencia');
+  const tickets = todos.filter((t) => (!dep || nombre(t) === dep.nombre) && (!est || t.estado === est.id) && (!urg || t.prioridad === urg.id));
+  const deps = dep ? [dep.nombre] : todas;
+  const horas = (ms) => (ms === null ? null : Math.round(ms / 36e4) / 10);
   const cuenta = (l) => ({
-    abiertos: l.filter(estaAbierto).length, vencidos: l.filter((t) => estaVencido(t, config.plazos, ahora)).length, sin_tomar: l.filter((t) => t.estado === 'abierto' && !t.asignado).length,
+    abiertos: l.filter(estaAbierto).length, vencidos: l.filter((t) => estaVencido(t, config.plazos, ahora)).length, urgentes: l.filter((t) => estaAbierto(t) && t.prioridad === 'urgente').length, sin_tomar: l.filter((t) => t.estado === 'abierto' && !t.asignado).length,
     por_estado: Object.fromEntries(ESTADOS.map((e) => [e.id, l.filter((t) => t.estado === e.id).length])),
     abiertos_por_urgencia: Object.fromEntries(PRIORIDADES.map((p) => [p.id, l.filter((t) => estaAbierto(t) && t.prioridad === p.id).length])),
     resueltos_30_dias: l.filter((t) => t.estado === 'resuelto' && t.cerrado && Date.parse(t.cerrado) >= hace30).length,
+    promedio_resolucion_horas: horas(resumenTickets(l, config, ahora).promedioResolucion),
   });
   const tabla = [];
   for (const d of deps) for (const e of ESTADOS) for (const p of PRIORIDADES) {
     const n = tickets.filter((t) => nombre(t) === d && t.estado === e.id && t.prioridad === p.id).length;
     if (n) tabla.push({ departamento: d, estado: e.nombre, urgencia: p.nombre, cantidad: n });
   }
-  return { datos: { total: tickets.length, ...cuenta(tickets), departamentos: deps.map((d) => ({ departamento: d, ...cuenta(tickets.filter((t) => nombre(t) === d)) })), detalle: tabla }, tabla };
+  const filtros = { ...(dep && { departamento: dep.nombre }), ...(est && { estado: est.nombre }), ...(urg && { urgencia: urg.nombre }) };
+  const sucursales = resumenTickets(tickets, config, ahora).porSucursal.map((s) => ({ sucursal: s.sucursal, abiertos: s.abiertos, vencidos: s.vencidos, urgentes: s.urgentes, mas_viejo: s.masViejo }));
+  return { datos: { total: tickets.length, filtros, ...cuenta(tickets), departamentos: deps.map((d) => ({ departamento: d, ...cuenta(tickets.filter((t) => nombre(t) === d)) })), detalle: tabla, sucursales_con_abiertos: sucursales }, tabla };
 }
 
 // Rutas y parámetros que acepta cada una. Un parámetro desconocido se rechaza: así un filtro mal escrito
@@ -872,13 +886,13 @@ export const RUTAS = {
   analisis: { fn: consultaAnalisis, params: ['mes', 'anio', 'desde', 'hasta', 'ciudad', 'supervisor'], que: 'Sucursales que explican el 80% de la pérdida, tres meses en caída, en recuperación, mismas sucursales (sin aperturas ni cierres) y venta por día de la semana. Solo meses cerrados.' },
   empresa: { fn: consultaEmpresa, params: ['unidad', 'mes', 'anio', 'desde', 'hasta'], que: 'Unidades de negocio: meses, acumulado, mejor y peor mes, objetivo anual e ingresos fijos.' },
   historico: { fn: consultaHistorico, params: ['buscar', 'mes', 'anio', 'desde', 'hasta', 'detalle', 'ciudad', 'supervisor', 'estado', 'unidad', 'limite', 'desde_fila'], que: 'Ventas por sucursal, mes por mes o día por día (detalle=diario, un mes).' },
-  alertas: { fn: consultaAlertas, params: ['tipo', 'nivel', 'buscar', 'limite'], que: 'Alertas de riesgo y de datos incompletos.' },
-  tickets: { params: [], que: 'Cantidad de tickets por departamento, estado y urgencia (en vivo).' },
+  alertas: { fn: consultaAlertas, params: ['tipo', 'nivel', 'buscar', 'limite'], que: 'Alertas de riesgo y de datos incompletos (analíticas). Las que muestra la pestaña Alertas están en alertas-portal.' },
+  tickets: { params: ['departamento', 'estado', 'urgencia'], que: 'Cantidad de tickets por departamento, estado y urgencia: abiertos, vencidos, sin tomar, resueltos y tiempo promedio (en vivo).' },
   filtros: { fn: consultaFiltros, params: [], que: 'Valores posibles de cada filtro, meses disponibles y reglas operativas.' },
 };
 
-export function validarParametros(recurso, q) {
-  const ok = [...RUTAS[recurso].params, 'formato'];
+export function validarParametros(recurso, q, rutas = RUTAS) {
+  const ok = [...rutas[recurso].params, 'formato'];
   const mal = Object.keys(q).filter((k) => !ok.includes(k));
   if (mal.length) throw new HttpError(400, `Parámetro no reconocido: ${mal.map((x) => x.slice(0, 30)).join(', ')}. Esta consulta acepta: ${ok.join(', ')}.`);
   if (q.formato && !['json', 'csv'].includes(q.formato)) throw new HttpError(400, 'El formato puede ser json o csv.');

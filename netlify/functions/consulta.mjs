@@ -7,13 +7,16 @@
 // Entra un usuario del portal (admin o solo lectura) con su sesión, o una clave de servicio en Authorization: Bearer.
 // PUT /api/consulta/reglas (solo admin, con su sesión) → horario de Fineglass y feriados o cierres por unidad
 import { handler, json, readBody, requireUser, HttpError } from '../lib/auth.mjs';
-import { getJSON, setJSON } from '../lib/store.mjs';
+import { getJSON, setJSON, store } from '../lib/store.mjs';
 import { requireCredencial } from '../lib/credenciales.mjs';
 import { consolidado } from '../lib/consulta.mjs';
 import { MODOS, aExcel, aHtml, aJson, aZip, armar, htmlError } from '../lib/consulta-exportar.mjs';
 import { leerRegistro, registrar } from '../lib/registro.mjs';
 import { leerConfig, todosLosTickets } from '../lib/tickets.mjs';
 import { RUTAS, aCsv, consultaTickets, mesPedido, reglasDe, validarParametros, buscarSucursal } from '../lib/consulta-datos.mjs';
+import { PANTALLAS, TODAS } from '../lib/consulta-pantallas.mjs';
+import { leerCierre } from '../lib/cierre.mjs';
+import { mensualTodas } from '../lib/sucursal-acceso.mjs';
 
 const SEGURIDAD = { 'x-content-type-options': 'nosniff', vary: 'Authorization, Cookie' };
 
@@ -31,6 +34,31 @@ async function juntar(opciones, meses) {
   throw new HttpError(503, 'Se están cargando datos en este momento. Probá de nuevo en un minuto.');
 }
 const soloEstos = (q, ...ok) => { const mal = Object.keys(q).filter((k) => !ok.includes(k)); if (mal.length) throw new HttpError(400, `Parámetro no reconocido: ${mal.map((x) => x.slice(0, 30)).join(', ')}. Acepta: ${ok.join(', ')}.`); };
+
+// De dónde leen las consultas de pantallas (lib/consulta-pantallas.mjs). El clima es el último guardado por el portal.
+const VIGENCIA_CLIMA_MS = 3 * 3600e3;
+const io = {
+  getJSON, cierre: leerCierre, mensual: mensualTodas,
+  list: async (prefijo) => (await store().list({ prefix: prefijo })).blobs.map((b) => b.key.slice(prefijo.length)),
+  clima: async (mes) => {
+    const [clima, hist] = await Promise.all([getJSON('clima'), mes ? getJSON('clima-historial', { dias: {} }) : null]);
+    const x = clima ? { ...clima, vencido: Date.now() - Date.parse(clima.actualizado) >= VIGENCIA_CLIMA_MS } : { dias: [] };
+    if (hist) x.historial = Object.entries(hist.dias).filter(([f]) => f.startsWith(mes)).sort(([a], [b]) => a.localeCompare(b)).map(([fecha, d]) => ({ fecha, ...d }));
+    return x;
+  },
+};
+// Todo lo leído es de la misma publicación: si algo se carga mientras se lee, se empieza de nuevo.
+async function pantalla(recurso, q) {
+  for (let i = 0; i < 3; i++) {
+    const g = await consolidado();
+    let r, error = null;
+    try { r = PANTALLAS[recurso].fn(g.c, q, await PANTALLAS[recurso].leer(io, g.c, q)); } catch (err) { error = err; }
+    if ((await consolidado()).version !== g.version) continue;
+    if (error) throw error;
+    return { g, r };
+  }
+  throw new HttpError(503, 'Se están cargando datos en este momento. Probá de nuevo en un minuto.');
+}
 
 const ARCHIVOS = { json: ['application/json; charset=utf-8', 'json', aJson], xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', aExcel], csv: ['application/zip', 'zip', aZip] };
 async function exportar(q) {
@@ -82,7 +110,7 @@ export default handler(async (req, context) => {
   if (!recurso) {
     return json({
       nombre: 'Consulta ejecutiva · FINEZA S.A.', moneda: 'PYG',
-      rutas: Object.entries(RUTAS).map(([r, x]) => ({ ruta: `/api/consulta/${r}`, para: x.que, parametros: [...x.params, 'formato'] })).concat([
+      rutas: Object.entries(TODAS).map(([r, x]) => ({ ruta: `/api/consulta/${r}`, para: x.que, parametros: [...x.params, 'formato'] })).concat([
         { ruta: '/api/consulta/exportar', para: 'Todas las tablas juntas en un archivo, de una misma publicación.', parametros: ['modo', 'formato'] },
         { ruta: '/api/consulta/ver', para: 'Las mismas tablas en una página HTML.', parametros: ['modo', 'mes'] },
       ]),
@@ -93,17 +121,18 @@ export default handler(async (req, context) => {
     await registrar(context, quien, 'exportar', { exporta: true, detalle: `${q.modo || 'resumen'}, ${q.formato || 'json'}` });
     return r;
   }
-  if (!Object.hasOwn(RUTAS, recurso)) throw new HttpError(404, 'Esa consulta no existe. La lista está en /api/consulta.');
-  validarParametros(recurso, q);
+  if (!Object.hasOwn(TODAS, recurso)) throw new HttpError(404, 'Esa consulta no existe. La lista está en /api/consulta.');
+  validarParametros(recurso, q, TODAS);
   await registrar(context, quien, recurso, q.formato === 'csv' ? { exporta: true, detalle: `${recurso}, csv` } : {});
 
   let r, base;
   if (recurso === 'tickets') {
     const [config, tickets] = await Promise.all([leerConfig(), todosLosTickets()]);
     base = { esquema: 1, generado: new Date().toISOString() };
-    r = consultaTickets(tickets, config);
+    r = consultaTickets(tickets, config, Date.now(), q);
   } else {
-    const g = await consolidado();
+    const listo = Object.hasOwn(PANTALLAS, recurso) ? await pantalla(recurso, q) : null;
+    const g = listo?.g || await consolidado();
     const { c } = g;
     base = { esquema: c.esquema, version: g.version, generado: g.generado, publicado_en: c.publicado_en, corte_empresa: c.corte_empresa, corte_minorista: c.corte_minorista, corte_sucursales: c.corte_sucursales, moneda: 'PYG', ...(g.desactualizado ? { desactualizado: true } : {}) };
     const extra = {};
@@ -115,7 +144,7 @@ export default handler(async (req, context) => {
       const s = recurso === 'sucursal' ? buscarSucursal(c, q.buscar).sucursal : null;
       if (s) extra.diarias = filas.filter((f) => f.sucursal === s.nombre).sort((a, b) => a.fecha.localeCompare(b.fecha)).map((f) => ({ fecha: f.fecha, venta: f.monto }));
     }
-    r = RUTAS[recurso].fn(c, q, extra);
+    r = listo?.r || RUTAS[recurso].fn(c, q, extra);
     // El motivo de un feriado es texto libre: lo ve solo quien lo carga.
     if (recurso === 'filtros' && quien.rol !== 'admin') r.datos.reglas = { ...r.datos.reglas, cierres: r.datos.reglas.cierres.map(({ fecha, unidades }) => ({ fecha, unidades })) };
   }
