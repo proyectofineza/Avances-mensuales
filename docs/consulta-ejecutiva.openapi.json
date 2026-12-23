@@ -1,0 +1,1002 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Consulta ejecutiva FINEZA",
+    "version": "1.0.0",
+    "description": "Ventas, objetivos, proyecciones y tickets agregados. Solo lectura. Guaraníes enteros; los campos _pct van en porcentaje; null es sin dato."
+  },
+  "servers": [
+    {
+      "url": "https://avance.fineza.com.py"
+    }
+  ],
+  "security": [
+    {
+      "clave": []
+    }
+  ],
+  "paths": {
+    "/api/consulta/resumen": {
+      "get": {
+        "operationId": "resumen",
+        "summary": "Empresa por unidad, sucursales y alertas del mes.",
+        "x-openai-isConsequential": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Datos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "generado": {
+                      "type": "string"
+                    },
+                    "corte_empresa": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "corte_sucursales": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro inválido"
+          },
+          "401": {
+            "description": "Clave inválida, vencida o revocada"
+          },
+          "404": {
+            "description": "Sin datos, o nombre ambiguo con candidatas"
+          }
+        }
+      }
+    },
+    "/api/consulta/sucursal": {
+      "get": {
+        "operationId": "fichaDeSucursal",
+        "summary": "Todo de una sucursal: venta, objetivo, avance, proyección, brecha, comparación, histórico y alertas.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "buscar",
+            "in": "query",
+            "required": true,
+            "description": "Nombre de la sucursal o su sucursal_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "description": "Mes AAAA-MM. Sin indicarlo, el último con datos",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "anio",
+            "in": "query",
+            "required": false,
+            "description": "Año AAAA",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}$"
+            }
+          },
+          {
+            "name": "diario",
+            "in": "query",
+            "required": false,
+            "description": "\"no\" para omitir la venta día por día",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Datos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "generado": {
+                      "type": "string"
+                    },
+                    "corte_empresa": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "corte_sucursales": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro inválido"
+          },
+          "401": {
+            "description": "Clave inválida, vencida o revocada"
+          },
+          "404": {
+            "description": "Sin datos, o nombre ambiguo con candidatas"
+          }
+        }
+      }
+    },
+    "/api/consulta/sucursales": {
+      "get": {
+        "operationId": "sucursales",
+        "summary": "Tabla de sucursales de un mes.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "description": "Mes AAAA-MM. Sin indicarlo, el último con datos",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "anio",
+            "in": "query",
+            "required": false,
+            "description": "Año AAAA",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}$"
+            }
+          },
+          {
+            "name": "ciudad",
+            "in": "query",
+            "required": false,
+            "description": "Ciudad, como figura en filtros",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "supervisor",
+            "in": "query",
+            "required": false,
+            "description": "Supervisor, como figura en filtros",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "estado",
+            "in": "query",
+            "required": false,
+            "description": "Estado de la sucursal. En ranking, solo activa o nueva",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "activa",
+                "cerrada",
+                "sin_movimiento",
+                "nueva",
+                "todas"
+              ]
+            }
+          },
+          {
+            "name": "unidad",
+            "in": "query",
+            "required": false,
+            "description": "Unidad de negocio. Las sucursales son todas de Minorista (min)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "total",
+                "bar",
+                "min",
+                "may",
+                "fgl",
+                "fbt"
+              ]
+            }
+          },
+          {
+            "name": "campos",
+            "in": "query",
+            "required": false,
+            "description": "\"todos\" para la fila completa",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "todos"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Datos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "generado": {
+                      "type": "string"
+                    },
+                    "corte_empresa": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "corte_sucursales": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro inválido"
+          },
+          "401": {
+            "description": "Clave inválida, vencida o revocada"
+          },
+          "404": {
+            "description": "Sin datos, o nombre ambiguo con candidatas"
+          }
+        }
+      }
+    },
+    "/api/consulta/ranking": {
+      "get": {
+        "operationId": "ranking",
+        "summary": "Ranking de sucursales activas, ciudades o supervisores.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "description": "Orden del ranking",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ventas",
+                "caida_interanual",
+                "crecimiento_interanual",
+                "caida_mensual",
+                "crecimiento_mensual",
+                "cumplimiento",
+                "menor_cumplimiento",
+                "brecha"
+              ]
+            }
+          },
+          {
+            "name": "por",
+            "in": "query",
+            "required": false,
+            "description": "Agrupar por",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sucursal",
+                "ciudad",
+                "supervisor"
+              ]
+            }
+          },
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "description": "Mes AAAA-MM. Sin indicarlo, el último con datos",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "anio",
+            "in": "query",
+            "required": false,
+            "description": "Año AAAA",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}$"
+            }
+          },
+          {
+            "name": "desde",
+            "in": "query",
+            "required": false,
+            "description": "Primer mes AAAA-MM (junto con hasta)",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "required": false,
+            "description": "Último mes AAAA-MM (junto con desde)",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "ciudad",
+            "in": "query",
+            "required": false,
+            "description": "Ciudad, como figura en filtros",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "supervisor",
+            "in": "query",
+            "required": false,
+            "description": "Supervisor, como figura en filtros",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "estado",
+            "in": "query",
+            "required": false,
+            "description": "Estado de la sucursal. En ranking, solo activa o nueva",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "activa",
+                "cerrada",
+                "sin_movimiento",
+                "nueva",
+                "todas"
+              ]
+            }
+          },
+          {
+            "name": "unidad",
+            "in": "query",
+            "required": false,
+            "description": "Unidad de negocio. Las sucursales son todas de Minorista (min)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "total",
+                "bar",
+                "min",
+                "may",
+                "fgl",
+                "fbt"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "description": "Cantidad máxima de filas",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Datos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "generado": {
+                      "type": "string"
+                    },
+                    "corte_empresa": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "corte_sucursales": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro inválido"
+          },
+          "401": {
+            "description": "Clave inválida, vencida o revocada"
+          },
+          "404": {
+            "description": "Sin datos, o nombre ambiguo con candidatas"
+          }
+        }
+      }
+    },
+    "/api/consulta/empresa": {
+      "get": {
+        "operationId": "empresa",
+        "summary": "Unidades de negocio: meses, acumulado, mejor y peor mes, objetivo anual e ingresos fijos.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "unidad",
+            "in": "query",
+            "required": false,
+            "description": "Unidad de negocio. Las sucursales son todas de Minorista (min)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "total",
+                "bar",
+                "min",
+                "may",
+                "fgl",
+                "fbt"
+              ]
+            }
+          },
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "description": "Mes AAAA-MM. Sin indicarlo, el último con datos",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "anio",
+            "in": "query",
+            "required": false,
+            "description": "Año AAAA",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}$"
+            }
+          },
+          {
+            "name": "desde",
+            "in": "query",
+            "required": false,
+            "description": "Primer mes AAAA-MM (junto con hasta)",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "required": false,
+            "description": "Último mes AAAA-MM (junto con desde)",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Datos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "generado": {
+                      "type": "string"
+                    },
+                    "corte_empresa": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "corte_sucursales": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro inválido"
+          },
+          "401": {
+            "description": "Clave inválida, vencida o revocada"
+          },
+          "404": {
+            "description": "Sin datos, o nombre ambiguo con candidatas"
+          }
+        }
+      }
+    },
+    "/api/consulta/historico": {
+      "get": {
+        "operationId": "historico",
+        "summary": "Ventas por sucursal, mes por mes o día por día (detalle=diario, un mes).",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "buscar",
+            "in": "query",
+            "required": false,
+            "description": "Nombre de la sucursal o su sucursal_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mes",
+            "in": "query",
+            "required": false,
+            "description": "Mes AAAA-MM. Sin indicarlo, el último con datos",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "anio",
+            "in": "query",
+            "required": false,
+            "description": "Año AAAA",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}$"
+            }
+          },
+          {
+            "name": "desde",
+            "in": "query",
+            "required": false,
+            "description": "Primer mes AAAA-MM (junto con hasta)",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "hasta",
+            "in": "query",
+            "required": false,
+            "description": "Último mes AAAA-MM (junto con desde)",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "detalle",
+            "in": "query",
+            "required": false,
+            "description": "mensual o diario (un mes)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mensual",
+                "diario"
+              ]
+            }
+          },
+          {
+            "name": "ciudad",
+            "in": "query",
+            "required": false,
+            "description": "Ciudad, como figura en filtros",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "supervisor",
+            "in": "query",
+            "required": false,
+            "description": "Supervisor, como figura en filtros",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "estado",
+            "in": "query",
+            "required": false,
+            "description": "Estado de la sucursal. En ranking, solo activa o nueva",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "activa",
+                "cerrada",
+                "sin_movimiento",
+                "nueva",
+                "todas"
+              ]
+            }
+          },
+          {
+            "name": "unidad",
+            "in": "query",
+            "required": false,
+            "description": "Unidad de negocio. Las sucursales son todas de Minorista (min)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "total",
+                "bar",
+                "min",
+                "may",
+                "fgl",
+                "fbt"
+              ]
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "description": "Cantidad máxima de filas",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "desde_fila",
+            "in": "query",
+            "required": false,
+            "description": "Primera fila de la parte (ver siguiente_fila)",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Datos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "generado": {
+                      "type": "string"
+                    },
+                    "corte_empresa": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "corte_sucursales": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro inválido"
+          },
+          "401": {
+            "description": "Clave inválida, vencida o revocada"
+          },
+          "404": {
+            "description": "Sin datos, o nombre ambiguo con candidatas"
+          }
+        }
+      }
+    },
+    "/api/consulta/alertas": {
+      "get": {
+        "operationId": "alertas",
+        "summary": "Alertas de riesgo y de datos incompletos.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "description": "Tipo de alerta",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "nivel",
+            "in": "query",
+            "required": false,
+            "description": "Nivel de la alerta",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "alto",
+                "medio",
+                "bajo"
+              ]
+            }
+          },
+          {
+            "name": "buscar",
+            "in": "query",
+            "required": false,
+            "description": "Nombre de la sucursal o su sucursal_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "description": "Cantidad máxima de filas",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Datos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "generado": {
+                      "type": "string"
+                    },
+                    "corte_empresa": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "corte_sucursales": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro inválido"
+          },
+          "401": {
+            "description": "Clave inválida, vencida o revocada"
+          },
+          "404": {
+            "description": "Sin datos, o nombre ambiguo con candidatas"
+          }
+        }
+      }
+    },
+    "/api/consulta/tickets": {
+      "get": {
+        "operationId": "tickets",
+        "summary": "Cantidad de tickets por departamento, estado y urgencia (en vivo).",
+        "x-openai-isConsequential": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Datos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "generado": {
+                      "type": "string"
+                    },
+                    "corte_empresa": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "corte_sucursales": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro inválido"
+          },
+          "401": {
+            "description": "Clave inválida, vencida o revocada"
+          },
+          "404": {
+            "description": "Sin datos, o nombre ambiguo con candidatas"
+          }
+        }
+      }
+    },
+    "/api/consulta/filtros": {
+      "get": {
+        "operationId": "filtros",
+        "summary": "Valores posibles de cada filtro, meses disponibles y reglas operativas.",
+        "x-openai-isConsequential": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Datos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "generado": {
+                      "type": "string"
+                    },
+                    "corte_empresa": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "corte_sucursales": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "datos": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro inválido"
+          },
+          "401": {
+            "description": "Clave inválida, vencida o revocada"
+          },
+          "404": {
+            "description": "Sin datos, o nombre ambiguo con candidatas"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {},
+    "securitySchemes": {
+      "clave": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

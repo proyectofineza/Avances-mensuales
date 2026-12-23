@@ -4,7 +4,8 @@ import { calcularReporte } from './calc.js';
 import { anual, loadAnual, setupAnual } from './vistas/anual.js';
 import { setupBuscador } from './vistas/buscador.js';
 import { cierre, loadCierre, setupCierre } from './vistas/cierre.js';
-import { $, ROL_TEXTO, VISTAS, contarNumeros, currentView, guardarPref, isAdmin, isModerador, partesHash, sinMovimiento, state } from './vistas/comun.js';
+import { loadConsulta, setupConsulta } from './vistas/consulta.js';
+import { $, ROL_TEXTO, VISTAS, contarNumeros, currentView, guardarPref, isAdmin, isModerador, partesHash, sinMovimiento, state, veConsulta } from './vistas/comun.js';
 import { planHtml, refreshDashboard } from './vistas/dashboard.js';
 import { loadObjetivos, objetivos, setupObjetivos } from './vistas/objetivos.js';
 import { elegirSubSucursal, loadSucursales, setupSucursales, suc } from './vistas/sucursales.js';
@@ -31,6 +32,7 @@ async function init() {
   // En la barra del celular, los comerciales usan el lugar de Cargar y Usuarios para el Comparativo anual.
   document.querySelectorAll('.solo-comercial').forEach((el) => { el.hidden = isAdmin(); });
   document.querySelectorAll('.solo-tickets').forEach((el) => { el.hidden = !usaTickets(); });
+  document.querySelectorAll('.solo-consulta').forEach((el) => { el.hidden = !veConsulta(); });
   // El moderador de tickets no ve las ventas: solo la pestaña Tickets, sin buscador ni barra inferior.
   if (isModerador()) {
     document.querySelectorAll('.tab[data-view]').forEach((el) => { if (el.dataset.view !== 'tickets') el.hidden = true; });
@@ -75,6 +77,7 @@ async function init() {
   }
   if (isAdmin()) setupObjetivos();
   if (usaTickets()) setupTickets();
+  if (veConsulta()) setupConsulta();
 
   window.addEventListener('hashchange', route);
   document.addEventListener('visibilitychange', () => {
@@ -119,7 +122,7 @@ function setupMenu() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('menu-abierto')) abrir(false); });
 }
 
-// En la computadora, las teclas 1 a 7 abren las pantallas en el orden del menú (fuera de los campos de texto).
+// En la computadora, las teclas 1 a 9 abren las pantallas en el orden del menú (fuera de los campos de texto).
 function setupTeclas() {
   const tabs = () => [...document.querySelectorAll('#tabs .tab')].filter((t) => !t.hidden);
   tabs().forEach((t, i) => { if (i < 9) t.title = `${t.textContent.trim()} · tecla ${i + 1}`; });
@@ -133,7 +136,7 @@ function setupTeclas() {
   });
 }
 
-const TITULO_VISTA = { ventas: 'Cargar ventas', usuarios: 'Usuarios', dashboard: 'Dashboard', sucursales: 'Sucursales', cierre: 'Cierre de mes', objetivos: 'Objetivo sugerido', anual: 'Comparativo anual', tickets: 'Tickets' };
+const TITULO_VISTA = { ventas: 'Cargar ventas', usuarios: 'Usuarios', dashboard: 'Dashboard', sucursales: 'Sucursales', cierre: 'Cierre de mes', objetivos: 'Objetivo sugerido', anual: 'Comparativo anual', tickets: 'Tickets', consulta: 'Consulta ejecutiva' };
 
 let vistaAnterior = null;
 
@@ -168,6 +171,7 @@ function route() {
   if (view === 'cierre') loadCierre(mesComun(cierre.datos?.meses) ?? cierre.datos?.mes);
   if (view === 'objetivos') loadObjetivos($('obj-mes').value);
   if (view === 'anual') loadAnual();
+  if (view === 'consulta') loadConsulta();
   if (view === 'tickets') loadTickets();
   else if (usaTickets()) cerrarTicket();
 }

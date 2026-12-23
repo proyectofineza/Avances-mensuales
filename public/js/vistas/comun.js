@@ -68,11 +68,12 @@ export function contarNumeros(raiz) {
   });
 }
 
-export const VISTAS = ['ventas', 'usuarios', 'dashboard', 'sucursales', 'cierre', 'objetivos', 'anual', 'tickets'];
+export const VISTAS = ['ventas', 'usuarios', 'dashboard', 'sucursales', 'cierre', 'objetivos', 'anual', 'tickets', 'consulta'];
 // El moderador de tickets solo ve Tickets (no las ventas); el comercial, solo las ventas;
 // el de solo lectura, las ventas y los tickets, sin cambiar nada.
 export const isModerador = () => state.user?.rol === 'moderador';
 export const isLectura = () => state.user?.rol === 'lectura';
+export const veConsulta = () => isAdmin() || isLectura(); // Consulta ejecutiva (incluye tickets agregados)
 
 // El hash es #vista o #vista/pestaña (por ejemplo #sucursales/matriz), para poder compartir el enlace exacto.
 export const partesHash = () => {
@@ -82,7 +83,7 @@ export const partesHash = () => {
 
 export function currentView() {
   const h = partesHash().vista;
-  const permitidas = isAdmin() ? VISTAS : isModerador() ? ['tickets'] : ['dashboard', 'sucursales', 'cierre', 'anual', ...(isLectura() ? ['tickets'] : [])];
+  const permitidas = isAdmin() ? VISTAS : isModerador() ? ['tickets'] : ['dashboard', 'sucursales', 'cierre', 'anual', ...(isLectura() ? ['tickets', 'consulta'] : [])];
   if (permitidas.includes(h)) return h;
   // Sin pantalla en la dirección: la última que se usó en este navegador.
   const ultima = leerPref('ultima-vista', '');

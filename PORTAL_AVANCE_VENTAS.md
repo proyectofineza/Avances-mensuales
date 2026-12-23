@@ -43,7 +43,7 @@ En todas las tablas (Cargar ventas, Ritmo necesario) Baratote figura como **unid
 | `admin`       | Cargar ventas y publicar; alta/activar/desactivar usuarios; ver dashboard |
 | `comercial`   | Solo ver el dashboard                                                  |
 | `moderador`   | Moderador de tickets: solo la pestaña Tickets, con los tickets de sus áreas (`areas`, `'*'` = todas). No ve las ventas (el servidor le niega todo lo que no lo nombra: `requireUser` sin lista = admin, comercial y lectura) |
-| `lectura`     | Solo lectura: Dashboard, Sucursales, Comparativo anual, Cierre de mes y **todos** los tickets (con exportar a Excel/PDF), sin cambiar nada. Todo lo que guarda algo le da 403 y no se le pueden asignar tickets |
+| `lectura`     | Solo lectura: Dashboard, Sucursales, Comparativo anual, Cierre de mes, Consulta ejecutiva y **todos** los tickets (con exportar a Excel/PDF), sin cambiar nada. Todo lo que guarda algo le da 403 y no se le pueden asignar tickets |
 
 - Las **sucursales** no son usuarios: entran a su propio portal (sucursal.html) con PIN + equipo autorizado y solo ven sus ventas y sus pedidos de asistencia.
 
@@ -577,6 +577,14 @@ Cargar las variables de entorno antes del primer deploy. Probar localmente con `
 - **Heladeras por marca**: Tickets → **Marcas de heladeras** (solo el administrador) para ir agregando o quitando marcas. Con marcas cargadas, la sucursal tiene que elegir una; filtro "Toda marca" en la lista. Además la sucursal carga siempre el **código de la heladera** (el de su etiqueta, obligatorio, hasta 20 caracteres, se guarda en mayúscula): se ve en el chip de la lista (Marca · Código), en el detalle, en la tarjeta de Teams y entra en la búsqueda.
 - **Teams**: aviso al levantar un ticket y al reabrirlo (si `TEAMS_WEBHOOK_URL` está configurado), con enlace al ticket.
 - Datos en Blobs: `tickets/<SUCURSAL>` (`{ sucursal, rev, tickets }`, escritura con verificación de `rev` y reintentos), `tickets-config` (`areas`, `plazos`, `marcas`), `tickets-numeros`, `ticket-foto/<ticket>-<foto>`. API `/api/tickets/:accion` (`netlify/functions/tickets.mjs`); reglas en `public/js/tickets.js`; pruebas en `tests/tickets.test.mjs`.
+
+### 12.41 Consulta ejecutiva (asistente del Directorio)
+- Pestaña para `admin` y `lectura` (`public/js/vistas/consulta.js`) y API de solo lectura `/api/consulta/<recurso>`. Guía de rutas, campos y autenticación: `docs/consulta-ejecutiva.md`; esquema para el asistente: `docs/consulta-ejecutiva.openapi.json` (se regenera con `node docs/generar-openapi.mjs`).
+- **Consolidado:** `netlify/lib/consulta-datos.mjs` arma todo con las funciones de las pantallas (nada de fórmulas nuevas) y `consulta.mjs` lo guarda en `consulta-consolidado`. Es una copia: si se borra, se rehace. Consultar nunca escribe una fuente.
+- **Actualización:** `store.mjs` cambia `consulta-sello` cada vez que se escribe una fuente (lista en `FUENTES`); la consulta siguiente rehace la copia. También al cambiar el día o pasada una hora. **Si se agrega un blob que el consolidado lea, sumarlo a esa lista.**
+- **Acceso:** sesión de `admin`/`lectura`, o clave de servicio en `Authorization: Bearer`. Si viene ese encabezado solo vale la clave. Las claves no sirven en ningún otro endpoint. Blobs: `consulta-cred/<id>` (con el SHA-256, nunca la clave), `consulta-revocada/<id>` (aparte, para que nada pise una revocación) y `consulta-uso/<id>`.
+- **Días operativos** (`consulta-reglas`): horario de Fineglass y feriados o cierres por unidad. Solo generan alertas; no cambian la proyección.
+- La sesión de las personas sigue en 12 horas fijas.
 
 ## 13. Fuera de alcance (por ahora)
 - Integración automática con el sistema de ventas (la carga es manual).

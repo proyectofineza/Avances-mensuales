@@ -17,6 +17,7 @@ import { normalizarSucursal, MAX_FILAS, resumirMes, alertasSucursales } from '..
 import { teamsConfigurado, enviarTarjeta, tarjetaAlertasSucursales } from '../lib/teams.mjs';
 import { actualizarMensual, mensualTodas } from '../lib/sucursal-acceso.mjs';
 import { fusionarMes, validarHoras } from '../../public/js/dia-comercial.js';
+import { adelantarConsulta } from '../lib/consulta.mjs';
 
 const MES_RE = /^\d{4}-\d{2}$/;
 
@@ -24,7 +25,7 @@ async function meses() {
   return (await getJSON('sucursales/index', [])).sort();
 }
 
-export default handler(async (req) => {
+export default handler(async (req, context) => {
   const url = new URL(req.url);
 
   if (req.method === 'GET') {
@@ -94,6 +95,7 @@ export default handler(async (req) => {
     const index = new Set(await meses());
     porMes.forEach((_, mes) => index.add(mes));
     await setJSON('sucursales/index', [...index].sort());
+    adelantarConsulta(context);
 
     // Aviso opcional a Teams con las alertas del último mes cargado.
     let teams = null;

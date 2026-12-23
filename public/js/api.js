@@ -32,6 +32,15 @@ export const confirmarSugerido = (mes) => api('POST', 'objetivos', { tipo: 'conf
 export const getAnual = () => api('GET', 'anual');
 export const guardarMetaAnual = (anio, crecimiento) => api('POST', 'anual', { anio, crecimiento });
 export const getCierre = (mes) => api('GET', `cierre${mes ? `?mes=${encodeURIComponent(mes)}` : ''}`);
+// Consulta ejecutiva (solo lectura) y, para el administrador, sus claves de acceso y reglas operativas.
+export const rutaConsulta = (recurso, params = {}) => {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v !== undefined && v !== null)).toString();
+  return `consulta/${recurso}${q ? `?${q}` : ''}`;
+};
+export const getConsulta = (recurso, params) => api('GET', rutaConsulta(recurso, params));
+export const guardarReglas = (reglas) => api('PUT', 'consulta/reglas', reglas);
+export const getClaves = () => api('GET', 'consulta-claves');
+export const accionClave = (datos) => api('POST', 'consulta-claves', datos);
 export const getClima = (mes) => api('GET', `clima${mes ? `?mes=${encodeURIComponent(mes)}` : ''}`);
 export const getSucursales = (mes) => api('GET', `sucursales${mes ? `?mes=${encodeURIComponent(mes)}` : ''}`);
 export const saveSucursales = (filas, avisarTeams = false, comercial = null) => api('POST', 'sucursales', { filas, avisarTeams, ...(comercial || {}) });

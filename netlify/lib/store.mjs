@@ -1,4 +1,5 @@
 // Acceso a Netlify Blobs (store "ventas") y gestión de usuarios.
+import crypto from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 import { hashPin } from './auth.mjs';
 
@@ -11,12 +12,25 @@ export async function getJSON(key, fallback = null) {
   return v ?? fallback;
 }
 
+// Datos de los que sale la Consulta ejecutiva (lib/consulta.mjs). Cada vez que se guarda o borra uno se cambia
+// el sello, y la consulta consolidada se rehace sola: vale para cualquier función, sin que tenga que avisar.
+const FUENTES_CONSULTA = /^(published|history\/.+|cierre\/.+|historia-mensual|metas-anuales|sucursales\/.+|suc-historia|sucursales-(maestro|cerradas)|sucursales-objetivos\/.+|consulta-reglas)$/;
+export const SELLO_CONSULTA = 'consulta-sello';
+async function sellar(key) {
+  if (!FUENTES_CONSULTA.test(key)) return;
+  const sello = { rev: crypto.randomUUID(), fecha: new Date().toISOString() };
+  // Si falla, el dato ya quedó guardado: no se corta la carga por esto (la consulta se rehace igual al vencer).
+  try { await store().setJSON(SELLO_CONSULTA, sello); } catch (err) { console.error('No se pudo marcar la consulta', err); }
+}
+
 export async function setJSON(key, value) {
   await store().setJSON(key, value);
+  await sellar(key);
 }
 
 export async function deleteKey(key) {
   await store().delete(key);
+  await sellar(key);
 }
 
 // Devuelve la lista de usuarios. Si está vacía, crea el primer admin

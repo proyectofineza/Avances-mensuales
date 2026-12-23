@@ -3,8 +3,9 @@ import { getJSON, setJSON, deleteKey } from '../lib/store.mjs';
 import { normalizarReporte, validarReporte } from '../../public/js/calc.js';
 import { teamsConfigurado, enviarTeams } from '../lib/teams.mjs';
 import { mesesCerrados, conComparativa } from '../lib/meses.mjs';
+import { adelantarConsulta } from '../lib/consulta.mjs';
 
-export default handler(async (req) => {
+export default handler(async (req, context) => {
   if (req.method !== 'POST') throw new HttpError(405, 'Método no permitido.');
   const user = await requireUser(req, ['admin']);
   const body = await readBody(req);
@@ -49,6 +50,7 @@ export default handler(async (req) => {
   await setJSON(key, history);
 
   await deleteKey('draft');
+  adelantarConsulta(context);
 
   let teams = 'omitido';
   if (body.avisarTeams && teamsConfigurado()) {

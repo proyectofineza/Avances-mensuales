@@ -518,6 +518,28 @@ try {
     await adm.quieta();
     assert.match(await textoDe(adm, '#users-msg'), /acceso de solo lectura/);
   });
+  await prueba(adm, 'admin · clave del asistente: se ve una vez y se revoca', async () => {
+    await irA(adm, '#consulta');
+    await adm.quieta();
+    await adm.eval(`(() => { document.getElementById('ce-clave-nombre').value = 'Asistente'; document.querySelector('#ce-clave-form button').click(); })()`);
+    await adm.quieta();
+    const clave = await textoDe(adm, '#ce-clave-valor');
+    assert.match(clave, /^fza_/);
+    const estado = () => adm.eval(`fetch('/api/consulta/resumen', { credentials: 'omit', headers: { authorization: 'Bearer ${clave}' } }).then((r) => r.status)`);
+    assert.equal(await estado(), 200);
+    await adm.eval(`document.querySelector('[data-ce-clave="ocultar"]').click()`);
+    await adm.quieta();
+    assert.equal(await adm.eval(`document.body.innerHTML.includes('${clave}')`), false);
+    await adm.eval(`(() => { window.confirm = () => true; document.querySelector('[data-ce-clave="revocar"]').click(); })()`);
+    await adm.quieta();
+    assert.equal(await estado(), 401);
+    adm.errores.length = 0; // el 401 esperado
+  });
+  await prueba(adm, 'admin · feriado de Fineglass desde Días operativos', async () => {
+    await adm.eval(`(() => { document.getElementById('ce-cierre-fecha').value = '2026-12-08'; document.querySelectorAll('[name="ce-cierre-u"]').forEach((x) => { x.checked = x.value === 'fgl'; }); document.querySelector('#ce-reglas-form button[value="cierre"]').click(); })()`);
+    await adm.quieta();
+    assert.match(await textoDe(adm, '#ce-admin'), /08\/12\/2026[\s\S]*Fineglass/);
+  });
   await adm.cerrar();
   const lec = await chrome.nuevaPestana();
   await lec.tamano(1366, 900);
@@ -526,7 +548,7 @@ try {
   await lec.quieta();
   await prueba(lec, 'solo lectura · ve los tableros y Tickets, sin Administración', async () => {
     assert.equal(await textoDe(lec, '#user-rol').then((t) => t.toLowerCase()), 'solo lectura');
-    assert.deepEqual(await lec.eval(`[...document.querySelectorAll('#tabs .tab')].filter((t) => !t.hidden).map((t) => t.dataset.view)`), ['dashboard', 'sucursales', 'anual', 'cierre', 'tickets']);
+    assert.deepEqual(await lec.eval(`[...document.querySelectorAll('#tabs .tab')].filter((t) => !t.hidden).map((t) => t.dataset.view)`), ['dashboard', 'sucursales', 'anual', 'cierre', 'tickets', 'consulta']);
     await irA(lec, '#usuarios');
     assert.equal(await lec.eval('location.hash'), '#dashboard');
   });
@@ -549,6 +571,26 @@ try {
     assert.equal(await lec.eval(`!!document.querySelector('#tk-gestion, [data-tk-tomar]')`), false, 'no debería poder gestionar');
     await lec.tecla('Escape');
     assert.equal(await visible(lec, '#tk-panel'), false);
+  });
+  await prueba(lec, 'solo lectura · Consulta ejecutiva con tablas, filtros y exportación', async () => {
+    await irA(lec, '#consulta');
+    await lec.quieta();
+    assert.deepEqual(await lec.eval(`['empresa', 'ranking', 'sucursales', 'alertas', 'tickets'].filter((x) => !document.querySelector('#ce-' + x + ' table caption'))`), []);
+    assert.match(await textoDe(lec, '#ce-sub'), /Publicación/);
+    assert.equal(await visible(lec, '#ce-admin'), false, 'las claves son solo del administrador');
+    await lec.eval(`(() => { const i = document.getElementById('ce-buscar'); i.value = 'capiata 1'; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await lec.quieta();
+    assert.match(await textoDe(lec, '#ce-ficha h2'), /CAPIATÁ 1/);
+    await lec.eval(`(() => { const s = document.getElementById('ce-ciudad'); s.value = 'LUQUE'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await lec.quieta();
+    assert.deepEqual(await lec.eval(`[...new Set([...document.querySelectorAll('#ce-sucursales tbody tr td:nth-child(2)')].map((x) => x.textContent))]`), ['LUQUE']);
+    assert.equal(await lec.eval(`fetch(document.querySelector('#ce-sucursales a').href).then((r) => r.status + r.headers.get('content-type'))`), '200text/csv; charset=utf-8');
+  });
+  await prueba(lec, 'solo lectura celular · Consulta ejecutiva sin desborde', async () => {
+    await lec.tamano(375, 812, true);
+    await irA(lec, '#consulta');
+    await lec.quieta();
+    assert.ok(await anchoSobra(lec) <= 1, 'la página se sale de ancho');
   });
   await prueba(lec, 'solo lectura celular · llega a Tickets desde el menú', async () => {
     await lec.tamano(375, 812, true);
