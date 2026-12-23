@@ -58,10 +58,12 @@ for (const r of [...Object.keys(TODAS), 'exportar', 'ver', '']) for (const cooki
   assert.match(g.h.get('content-security-policy'), /default-src 'none'.*form-action 'self'; frame-ancestors 'none'/);
 }
 const { token, credencial } = await crearCredencial({ nombre: 'Asistente <b>Uno</b>', dias: 90, por: 'Admin' });
-// Una clave en la dirección no sirve, y se saca de la barra.
+// Una clave en la dirección no sirve ni se repite en la página; los agregados de ChatGPT no molestan.
 {
   const g = await llamar(vincular, 'GET', `/vincular?clave=${token}`);
-  assert.deepEqual([g.status, g.h.get('location'), g.puesta], [303, '/vincular', '']);
+  assert.deepEqual([g.status, g.h.get('location'), g.puesta], [200, null, '']);
+  assert.match(g.texto, /Vincular este navegador/);
+  assert.ok(!g.texto.includes(token));
   assert.equal((await leer(`dashboard?clave=${token}`)).status, 401);
 }
 for (const campos of [{ con: 'clave', clave: '' }, { con: 'clave', clave: `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}` }, { con: 'usuario', ci: '400400', pin: '9999' }, { con: 'usuario', ci: '999999', pin: '4444' }]) {
@@ -100,6 +102,10 @@ const dos = await vinculada({ con: 'usuario', ci: '400400', pin: '4444' });
   for (const r of Object.keys(TODAS)) assert.ok(g.texto.includes(`/api/consulta/${r}?formato=html`), r);
   assert.ok(!g.texto.includes(secretoUno));
 }
+
+assert.equal((await llamar(vincular, 'GET', '/vincular?utm_source=chatgpt.com', { cookie: uno })).status, 200);
+for (const f of ['html', 'json']) assert.equal((await leer(`cierre?formato=${f}&utm_source=chatgpt.com`, { cookie: uno })).status, 200);
+assert.equal((await leer('cierre?inventado=1', { cookie: uno })).status, 400);
 
 // ---------- Mismos datos y permisos que la clave ----------
 const bearer = { h: { authorization: `Bearer ${token}` } };

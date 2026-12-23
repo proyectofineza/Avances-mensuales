@@ -14,8 +14,8 @@ const volver = (cookie) => new Response(null, { status: 303, headers: { location
 
 export default handler(async (req, context) => {
   if (req.method === 'GET') {
-    // Si alguien pegó algo en la dirección, se saca de la barra y del historial sin usarlo.
-    if (new URL(req.url).search) return new Response(null, { status: 303, headers: { location: '/vincular', 'cache-control': 'no-store' } });
+    // Lo que venga en la dirección se ignora (ChatGPT agrega ?utm_source=…). No se redirige para sacarlo: Netlify
+    // vuelve a sumar los parámetros a la redirección y quedaría en un círculo sin fin.
     const v = await leerVinculo(req);
     return pagina(v ? paginaVinculado(v) : paginaVincular());
   }

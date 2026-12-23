@@ -114,7 +114,8 @@ export default handler(async (req, context) => {
   }
 });
 const recursoDe = (url, context) => context?.params?.recurso || url.pathname.replace(/^\/api\/consulta\/?/, '');
-const parametrosDe = (url) => Object.fromEntries([...url.searchParams].map(([k, v]) => [k, v.trim()]).filter(([, v]) => v !== ''));
+// Sin los vacíos ni los utm_… que ChatGPT agrega a los enlaces.
+const parametrosDe = (url) => Object.fromEntries([...url.searchParams].map(([k, v]) => [k, v.trim()]).filter(([k, v]) => v !== '' && !k.startsWith('utm_')));
 
 async function consultar(req, context) {
   const url = new URL(req.url);
