@@ -27,8 +27,11 @@ function sign(data) {
   return crypto.createHmac('sha256', secret()).update(data).digest('base64url');
 }
 
-export function createSessionCookie(ci) {
-  const payload = Buffer.from(JSON.stringify({ ci, exp: Date.now() + SESSION_HOURS * 3600e3 })).toString('base64url');
+// Marca del PIN dentro de la sesión: al cambiar el PIN deja de coincidir y las sesiones abiertas se cierran.
+const marcaPin = (user) => crypto.createHash('sha256').update(`sesion|${user.pinSalt}`).digest('base64url').slice(0, 12);
+
+export function createSessionCookie(user) {
+  const payload = Buffer.from(JSON.stringify({ ci: user.ci, v: marcaPin(user), exp: Date.now() + SESSION_HOURS * 3600e3 })).toString('base64url');
   const token = `${payload}.${sign(payload)}`;
   return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}`;
 }
@@ -94,6 +97,7 @@ export async function requireUser(req, roles = ['admin', 'comercial', 'lectura']
   const users = await getUsers();
   const user = users.find((u) => u.ci === session.ci);
   if (!user || !user.activo) throw new HttpError(401, 'Sesión vencida. Ingresá de nuevo.');
+  if (session.v !== marcaPin(user)) throw new HttpError(401, 'Sesión vencida. Ingresá de nuevo.');
   if (roles.length && !roles.includes(user.rol)) throw new HttpError(403, 'No tenés permiso para esta acción.');
   return user;
 }
@@ -108,14 +112,15 @@ export class HttpError extends Error {
 export function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers },
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers },
   });
 }
 
-// Envuelve un handler para convertir HttpError en respuestas JSON.
+// Envuelve un handler: convierte HttpError en respuestas JSON y no deja que otro sitio mande cambios.
 export function handler(fn) {
   return async (req, context) => {
     try {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) mismoSitio(req);
       return await fn(req, context);
     } catch (err) {
       if (err instanceof HttpError) return json({ error: err.message }, err.status);
@@ -126,7 +131,7 @@ export function handler(fn) {
 }
 
 // Rechaza un pedido que el navegador marca como venido de otro sitio o subdominio (la cookie viaja entre subdominios).
-export function mismoSitio(req) {
+function mismoSitio(req) {
   const de = req.headers.get('sec-fetch-site');
   if (de && de !== 'same-origin' && de !== 'none') throw new HttpError(403, 'Pedido de otro sitio.');
 }

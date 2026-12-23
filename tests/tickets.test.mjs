@@ -131,7 +131,8 @@ assert.equal(T.editaMarcas({ rol: 'lectura' }), false);
 
 // ---------- API ----------
 const { setJSON, getJSON } = await import('../netlify/lib/store.mjs');
-const { hashPin, crearToken, createSessionCookie, requireUser } = await import('../netlify/lib/auth.mjs');
+const { cookieDe: cookieUser } = await import('./sesion.mjs');
+const { hashPin, crearToken, requireUser } = await import('../netlify/lib/auth.mjs');
 const api = (await import('../netlify/functions/tickets.mjs')).default;
 const usersApi = (await import('../netlify/functions/users.mjs')).default;
 const meApi = (await import('../netlify/functions/me.mjs')).default;
@@ -149,7 +150,6 @@ for (const suc of ['LUQUE 1', 'CAPIATA 2']) {
   await setJSON(`suc-acceso/${encodeURIComponent(suc)}`, { sucursal: suc, activo: true, pinVer: 1, equipos: [{ id: 'eq1' }] });
 }
 const cookieSuc = (suc) => `pav_equipo=${crearToken('equipo', { suc, id: 'eq1' }, 1)}; pav_suc=${crearToken('suc', { suc, id: 'eq1', pv: 1 }, 1)}`;
-const cookieUser = (ci) => createSessionCookie(ci).split(';')[0];
 
 async function llamar(fn, metodo, ruta, { cookie = '', body } = {}) {
   const url = new URL(`http://localhost/api/${ruta}`);

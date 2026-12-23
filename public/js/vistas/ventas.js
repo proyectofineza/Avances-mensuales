@@ -369,7 +369,7 @@ export function fillFijos() {
       <thead><tr><th>Empresa o concepto</th><th class="r">Monto mensual (Gs.)</th><th></th></tr></thead>
       <tbody>${lista.map((x, i) => `
         <tr>
-          <td><input data-fijo="nombre" data-i="${i}" maxlength="40" value="${esc(x.nombre)}" placeholder="Ej.: Reciglass" aria-label="Nombre del ingreso fijo ${i + 1}"></td>
+          <td><input data-fijo="nombre" data-i="${i}" maxlength="40" value="${esc(x.nombre)}" placeholder="Ej.: Alquiler" aria-label="Nombre del ingreso fijo ${i + 1}"></td>
           <td class="r"><input class="num" inputmode="numeric" data-fijo="monto" data-i="${i}" value="${x.monto ? fmtMiles(x.monto) : ''}" aria-label="Monto mensual de ${esc(x.nombre || `el ingreso ${i + 1}`)}"></td>
           <td class="r"><button class="btn btn-sm" type="button" data-fijo-borrar="${i}" aria-label="Quitar ${esc(x.nombre || `el ingreso ${i + 1}`)}">Quitar</button></td>
         </tr>`).join('')}</tbody>

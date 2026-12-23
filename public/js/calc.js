@@ -366,11 +366,9 @@ function comparar(c, ant, aa) {
 // otras empresas). Suman a la venta total, al avance y a la proyección (completos desde el día 1),
 // pero no al objetivo ni a ninguna unidad. Un reporte sin la lista, de diciembre 2026 en adelante,
 // arranca con los iniciales; los meses anteriores no tenían.
-export const FIJOS_INICIALES = [{ nombre: 'Reciglass', monto: 146000000 }, { nombre: 'Pluma', monto: 85000000 }];
-export const FIJOS_DESDE = '2026-12';
 export const MAX_FIJOS = 20;
-export function normalizarFijos(src, corte) {
-  if (!Array.isArray(src)) return String(corte || '') >= FIJOS_DESDE ? FIJOS_INICIALES.map((x) => ({ ...x })) : [];
+export function normalizarFijos(src) {
+  if (!Array.isArray(src)) return [];
   return src.map((x) => ({
     nombre: String(x?.nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 40),
     monto: Math.max(Math.round(Number(x?.monto) || 0), 0),
@@ -412,7 +410,7 @@ export function calcularReporte(data) {
   const total = agregado(Object.values(unidades), corte, manual, esp);
   // La comparativa es solo de ventas: los meses anteriores no tienen los ingresos fijos.
   comparar(total, suma(ant, IDS), suma(aa, IDS));
-  const fijos = normalizarFijos(data.fijos, corte);
+  const fijos = normalizarFijos(data.fijos);
   sumarFijos(total, sumaFijos(fijos));
   return { corte, manual, especiales: esp, unidades, baratote, total, fijos };
 }
@@ -435,7 +433,7 @@ export function normalizarReporte(src = {}) {
     pesos: normalizarPesos(src.pesos),
     especiales: normalizarEspeciales(src.especiales),
     comp: { ant: montos(src.comp?.ant), aa: montos(src.comp?.aa) },
-    fijos: normalizarFijos(src.fijos, corte),
+    fijos: normalizarFijos(src.fijos),
   };
 }
 

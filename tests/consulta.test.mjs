@@ -13,7 +13,8 @@ const R = await imp('public/js/reportes.js');
 const { vistaSucursal } = await imp('public/js/portal-sucursal.js');
 const { resumenAnual } = await imp('public/js/anual.js');
 const { getJSON, setJSON } = await imp('netlify/lib/store.mjs');
-const { createSessionCookie, hashPin } = await imp('netlify/lib/auth.mjs');
+const { hashPin } = await imp('netlify/lib/auth.mjs');
+const { cookieDe } = await imp('tests/sesion.mjs');
 
 // ---------- Datos ----------
 const dias = (m) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
@@ -55,7 +56,7 @@ function mundo(hoy) {
   const obj = { may: 9000e6, min: 6000e6, fgl: 3000e6, fbt: 1500e6 };
   const rep = (c, f, extra = {}) => ({ ...normalizarReporte({ corte: c, obj, real: Object.fromEntries(IDS.map((k) => [k, Math.round(obj[k] * f)])), ...extra }), publicadoEn: `${hoy}T12:00:00.000Z`, por: 'Persona Privada' });
   const finPrevio = `${previo}-${dias(previo)}`;
-  const publicado = rep(corte, 0.6);
+  const publicado = rep(corte, 0.6, { fijos: [{ nombre: 'Fijo Uno', monto: 100e6 }, { nombre: 'Fijo Dos', monto: 50e6 }] });
   const planilla = {};
   for (let i = 30; i >= 2; i--) planilla[mas(mes, -i)] = Object.fromEntries(IDS.map((k) => [k, Math.round(obj[k] * (0.8 + azar() * 0.3))]));
   return {
@@ -172,7 +173,7 @@ assert.ok(!c.sucursales.some((s) => s.nombre === 'CENTRAL'));
   const t = x.actual;
   assert.equal(t.total_ventas.venta, r.total.ventas);
   assert.equal(t.total_con_ingresos_fijos.monto, r.total.ventas + t.ingresos_fijos.total);
-  assert.equal(t.ingresos_fijos.total, 231e6);
+  assert.equal(t.ingresos_fijos.total, 150e6);
   casi(t.total_ventas.proyeccion, r.total.proyeccionVentas, 'proyección sin fijos');
   assert.equal(t.total_ventas.variacion_anual_pct, pct(r.total.varAa));
   for (const id of IDS) casi(t.unidades.find((u) => u.unidad === id).proyeccion, r.unidades[id].proyeccion, id);
@@ -417,7 +418,7 @@ const fn = async (p) => (await imp(`netlify/functions/${p}.mjs`)).default;
 const consulta = await fn('consulta'), claves = await fn('consulta-claves'), publicar = await fn('publish'), sucursales = await fn('sucursales'), sucConfig = await fn('sucursales-config');
 const pedir = async (f, metodo, path, { ci, clave, body, ctx = {} } = {}) => {
   const headers = {};
-  if (ci) headers.cookie = createSessionCookie(ci).split(';')[0];
+  if (ci) headers.cookie = cookieDe(ci);
   if (clave !== undefined) headers.authorization = `Bearer ${clave}`;
   const m = /^\/api\/consulta\/([^?]+)/.exec(path);
   const r = await f(new Request(`http://localhost${path}`, { method: metodo, headers, body: body ? JSON.stringify(body) : undefined }), { params: m ? { recurso: m[1] } : {}, ...ctx });
@@ -451,7 +452,7 @@ assert.equal((await pedir(claves, 'GET', '/api/consulta-claves', { clave })).sta
 for (const p of ['dashboard', 'sucursales', 'anual', 'cierre', 'users', 'me']) assert.equal((await pedir(await fn(p), 'GET', `/api/${p}`, { clave })).status, 401, p);
 assert.equal((await pedir(await fn('tickets'), 'GET', '/api/tickets/lista', { clave, ctx: { params: { accion: 'lista' } } })).status, 401);
 // Mala, vacía o en la dirección: no entra, aunque haya una sesión válida al lado.
-for (const mala of ['', 'x', clave.slice(0, -1) + (clave.endsWith('A') ? 'B' : 'A'), clave.replace(id, '0'.repeat(16)), createSessionCookie('100').split(';')[0].split('=')[1]]) assert.equal((await get('/api/consulta/resumen', { clave: mala, ci: '100' })).status, 401);
+for (const mala of ['', 'x', clave.slice(0, -1) + (clave.endsWith('A') ? 'B' : 'A'), clave.replace(id, '0'.repeat(16)), cookieDe('100').split('=')[1]]) assert.equal((await get('/api/consulta/resumen', { clave: mala, ci: '100' })).status, 401);
 assert.equal((await get(`/api/consulta/resumen?token=${clave}`)).status, 401);
 // Renovar: conviven 24 h. Revocar: en el acto. Vencida: no entra.
 const nueva = await pedir(claves, 'POST', '/api/consulta-claves', { ci: '100', body: { accion: 'renovar', id } });
@@ -499,7 +500,7 @@ assert.equal((await get('/api/consulta/resumen', { clave: nueva.data.token })).s
   const { data } = await pedirClave({ accion: 'crear', nombre: 'Doble' });
   assert.equal((await pedirClave({ accion: 'renovar', id: data.credencial.id })).status, 200);
   assert.equal((await pedirClave({ accion: 'renovar', id: data.credencial.id })).status, 409);
-  const ajeno = { method: 'POST', headers: { cookie: createSessionCookie('100').split(';')[0], 'sec-fetch-site': 'same-site' }, body: JSON.stringify({ accion: 'crear', nombre: 'Ajena' }) };
+  const ajeno = { method: 'POST', headers: { cookie: cookieDe('100'), 'sec-fetch-site': 'same-site' }, body: JSON.stringify({ accion: 'crear', nombre: 'Ajena' }) };
   assert.equal((await claves(new Request('http://localhost/api/consulta-claves', ajeno), {})).status, 403);
 }
 // Reglas: lo que no se manda queda; lo inválido es un error.

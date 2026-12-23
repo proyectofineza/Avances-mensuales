@@ -27,6 +27,11 @@ export async function mesesCerrados() {
   return { meses, fuentes };
 }
 
+// Los puntos del historial guardados antes de que existieran los ingresos fijos toman los del reporte de ese mes.
+export const conFijos = (history, rep) => (Array.isArray(rep?.fijos)
+  ? history.map((h) => (Array.isArray(h.fijos) || h.corte?.slice(0, 7) !== rep.corte?.slice(0, 7) ? h : { ...h, fijos: rep.fijos }))
+  : history);
+
 const desplazar = (mes, n) => {
   const [y, m] = mes.split('-').map(Number);
   const d = new Date(Date.UTC(y, m - 1 + n, 1));

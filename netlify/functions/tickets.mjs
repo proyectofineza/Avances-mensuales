@@ -4,7 +4,7 @@
 //   POST /api/tickets/nuevo    { area, descripcion, fotos: [dataURL], permiso?, marca?, codigo? }  (título, urgencia y quién reporta salen solos)
 //   POST /api/tickets/comentar { id, texto, nombre, fotos, reabrir }
 // Portal interno (responsables de área, administradores y quien ve todas las áreas):
-//   GET  /api/tickets/sucursal?ver=SUC         → los de una sucursal (solo lectura, vista interna)
+//   GET  /api/tickets/sucursal?ver=SUC         → los de una sucursal (vista interna: admin y solo lectura)
 //   GET  /api/tickets/lista                    → { config, tickets, resumen, yo, responsables }
 //   POST /api/tickets/gestionar { sucursal, id, estado?, prioridad?, area?, asignar?, texto?, fotos? }
 //   PUT  /api/tickets/config   { areas, plazos }   (admin)
@@ -65,7 +65,8 @@ export default handler(async (req, context) => {
   if (req.method === 'GET' && accion === 'sucursal') {
     const ver = String(url.searchParams.get('ver') || '').trim().toUpperCase().slice(0, 80);
     let sucursal;
-    if (ver) { await requireUser(req); sucursal = ver; } else sucursal = (await requireSucursal(req)).sucursal;
+    // Vista interna: el comercial ve las ventas de la sucursal, no sus tickets.
+    if (ver) { await requireUser(req, ['admin', 'lectura']); sucursal = ver; } else sucursal = (await requireSucursal(req)).sucursal;
     const [config, tickets] = await Promise.all([leerConfig(), ticketsDe(sucursal)]);
     return json({ sucursal, config, tickets: ordenarTickets(tickets, config.plazos), soloLectura: Boolean(ver) });
   }

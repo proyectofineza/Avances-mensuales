@@ -5,7 +5,7 @@
 //   lo publicado si es de ese mes, o el último punto del historial (sin comparativa).
 import { handler, json, requireUser, HttpError } from '../lib/auth.mjs';
 import { getJSON, store } from '../lib/store.mjs';
-import { mesesCerrados, conComparativa } from '../lib/meses.mjs';
+import { mesesCerrados, conComparativa, conFijos } from '../lib/meses.mjs';
 import { hoyAsuncion } from '../../public/js/calc.js';
 
 const MES_RE = /^\d{4}-\d{2}$/;
@@ -33,7 +33,7 @@ export default handler(async (req) => {
   // Si después se republicó una fecha más alta del historial, gana esa (por las dudas).
   if (reporte && history.length && history.at(-1).corte > reporte.corte) reporte = { ...history.at(-1), comp: reporte.comp };
   // La comparativa sale de los mismos meses cerrados que el Comparativo anual.
-  return json({ mes, meses, reporte: conComparativa(reporte, cerrados), history });
+  return json({ mes, meses, reporte: conComparativa(reporte, cerrados), history: conFijos(history, reporte) });
 });
 
 export const config = { path: '/api/cierre' };

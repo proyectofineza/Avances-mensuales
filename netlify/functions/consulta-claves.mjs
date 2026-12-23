@@ -3,11 +3,10 @@
 // POST { accion: 'crear', nombre, dias }    → { token, credencial, claves }  el token se muestra una sola vez
 // POST { accion: 'renovar', id, dias }      → igual; la anterior sigue sirviendo 24 horas
 // POST { accion: 'revocar', id }            → { claves }  deja de servir en el acto
-import { handler, mismoSitio, json, readBody, requireUser, HttpError } from '../lib/auth.mjs';
+import { handler, json, readBody, requireUser, HttpError } from '../lib/auth.mjs';
 import { crearCredencial, listarCredenciales, renovarCredencial, revocarCredencial } from '../lib/credenciales.mjs';
 
 export default handler(async (req) => {
-  if (req.method !== 'GET') mismoSitio(req);
   const user = await requireUser(req, ['admin']);
   if (req.method === 'GET') return json({ claves: await listarCredenciales() });
   if (req.method !== 'POST') throw new HttpError(405, 'Método no permitido.');

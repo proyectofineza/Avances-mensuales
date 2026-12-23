@@ -1,4 +1,4 @@
-import { handler, json, readBody, requireUser, HttpError, hashPin } from '../lib/auth.mjs';
+import { handler, json, readBody, requireUser, HttpError, hashPin, createSessionCookie } from '../lib/auth.mjs';
 import { getUsers, saveUsers, publicUser, getActividades, deleteKey } from '../lib/store.mjs';
 import { leerConfig } from '../lib/tickets.mjs';
 
@@ -127,7 +127,9 @@ export default handler(async (req, context) => {
     }
 
     await saveUsers(users);
-    return json({ user: publicUser(user), mensaje });
+    // Quien cambia su propio PIN sigue adentro en este equipo; las otras sesiones se cierran.
+    const cookie = body.pin !== undefined && user.ci === me.ci ? { 'set-cookie': createSessionCookie(user) } : {};
+    return json({ user: publicUser(user), mensaje }, 200, cookie);
   }
 
   throw new HttpError(405, 'Método no permitido.');

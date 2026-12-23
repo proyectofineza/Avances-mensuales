@@ -154,13 +154,13 @@ try {
     });
   }
   await prueba(admin, 'admin · ingresos fijos en Cargar ventas y en el Dashboard', async () => {
-    // Los datos de prueba son del mes en curso (diciembre 2026 o después): arrancan con Reciglass y Pluma.
+    // Los datos de prueba son del mes en curso e incluyen dos ingresos fijos inventados.
     await irA(admin, '#ventas');
     assert.equal(await admin.eval(`document.querySelectorAll('#fijos-lista tbody tr').length`), 2);
     assert.ok(await visible(admin, '#fila-fijos-tot'), 'falta la fila del total con ingresos fijos');
     const real = Number((await textoDe(admin, '#tot-real')).replace(/\D/g, ''));
     const conFijos = Number((await textoDe(admin, '#tot-real-f')).replace(/\D/g, ''));
-    assert.equal(conFijos - real, 231000000);
+    assert.equal(conFijos - real, 150000000);
     assert.equal(await textoDe(admin, '#tot-obj-f'), await textoDe(admin, '#tot-obj'), 'el objetivo no tiene que cambiar');
     await admin.eval(`document.getElementById('btn-fijo-agregar').click()`);
     assert.equal(await admin.eval(`document.querySelectorAll('#fijos-lista tbody tr').length`), 3);
@@ -168,7 +168,7 @@ try {
     assert.equal(await admin.eval(`document.querySelectorAll('#fijos-lista tbody tr').length`), 2);
     await irA(admin, '#dashboard');
     assert.match(await textoDe(admin, '#dash .kpis'), /Ingreso acumulado/i);
-    assert.match(await textoDe(admin, '.proy-fijos'), /ingresos fijos Gs\. 231 M \(Reciglass, Pluma\)/);
+    assert.match(await textoDe(admin, '.proy-fijos'), /ingresos fijos Gs\. 150 M \(Fijo Uno, Fijo Dos\)/);
     assert.match(await textoDe(admin, '.donut-legend'), /Ingresos fijos/);
   });
   await prueba(admin, 'admin · objetivo anual: guardar el crecimiento', async () => {
@@ -206,6 +206,13 @@ try {
     await irA(admin, '#anual');
     await admin.ir(`${servidor.url}/app.html`);
     assert.equal(await admin.eval('location.hash'), '#anual');
+  });
+  await prueba(admin, 'admin · la vista de sucursal tiene los pedidos', async () => {
+    await admin.ir(`${servidor.url}/sucursal.html?ver=${encodeURIComponent(servidor.datos.sucursales[0])}`);
+    await admin.quieta();
+    assert.ok(await visible(admin, '#ps-secciones'));
+    await admin.ir(`${servidor.url}/app.html#dashboard`);
+    await admin.quieta();
   });
 
   // ---------- Tickets de sucursales: la sucursal levanta un pedido, el responsable lo resuelve ----------
@@ -474,6 +481,15 @@ try {
   await com.quieta(); // que el portal termine de aplicar el rol antes de mirar la barra
   await prueba(com, 'comercial celular · barra inferior', async () => {
     assert.deepEqual(await barraInferior(com), ['Inicio', 'Sucursales', 'Cierre', 'Anual', 'Más']);
+  });
+  await prueba(com, 'comercial · la vista de sucursal muestra ventas, no pedidos', async () => {
+    await com.ir(`${servidor.url}/sucursal.html?ver=${encodeURIComponent(servidor.datos.sucursales[0])}#asistencia`);
+    await com.quieta();
+    assert.ok((await textoDe(com, '#ps-contenido')).length > 40, 'no se ven las ventas');
+    assert.equal(await visible(com, '#ps-secciones'), false);
+    assert.equal(await visible(com, '#ps-tickets'), false);
+    await com.ir(`${servidor.url}/app.html#dashboard`);
+    await com.quieta();
   });
   await prueba(com, 'comercial · no entra a pantallas de admin', async () => {
     await irA(com, '#ventas');

@@ -7,7 +7,8 @@ process.env.SESSION_SECRET = 'prueba-'.repeat(8);
 
 const imp = (p) => import(new URL(`../${p}`, import.meta.url).href);
 const { getJSON, setJSON } = await imp('netlify/lib/store.mjs');
-const { hashPin, createSessionCookie } = await imp('netlify/lib/auth.mjs');
+const { cookieDe } = await imp('tests/sesion.mjs');
+const { hashPin } = await imp('netlify/lib/auth.mjs');
 const { cookieEquipo, setAcceso, getAcceso } = await imp('netlify/lib/sucursal-acceso.mjs');
 const login = (await imp('netlify/functions/login.mjs')).default;
 const users = (await imp('netlify/functions/users.mjs')).default;
@@ -59,7 +60,7 @@ assert.equal(await entrarSuc('0042'), 200);
 // Restablecer el PIN destraba en el momento.
 for (let i = 0; i < 5; i++) await entrar('200200', '9999');
 assert.equal(await entrar('200200', '2222'), 429);
-const admin = { cookie: createSessionCookie('100100').split(';')[0] };
+const admin = { cookie: cookieDe('100100') };
 assert.equal((await users(new Request('http://localhost/api/users/200200', { method: 'PATCH', headers: admin, body: JSON.stringify({ pin: '3333' }) }), { params: { ci: '200200' } })).status, 200);
 assert.equal(await entrar('200200', '3333'), 200);
 

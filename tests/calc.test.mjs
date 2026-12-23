@@ -160,35 +160,32 @@ for (const id of ['may', 'min', 'fgl', 'fbt']) assert.equal(Math.round(cierreOct
 assert.equal(cierreOct.unidades.fgl.diasOperados, 22); assert.equal(cierreOct.unidades.fgl.diasMes, 22);
 
 // Ingresos fijos: suman al total (real, avance, proyección) pero no al objetivo ni a las unidades.
-import { normalizarFijos, sumaFijos, FIJOS_INICIALES } from '../public/js/calc.js';
-assert.deepEqual(normalizarFijos(undefined, '2026-11-30'), []); // antes de diciembre 2026 no había
-assert.deepEqual(normalizarFijos(undefined, '2026-12-02'), FIJOS_INICIALES);
-assert.equal(sumaFijos(FIJOS_INICIALES), 231_000_000);
-assert.deepEqual(normalizarFijos([], '2026-12-02'), []); // la lista vacía se respeta
-assert.deepEqual(normalizarFijos([{ nombre: '  Pluma  S.A. ', monto: '85000000.4' }, { nombre: 'Vacío', monto: 0 }, { nombre: 'Neg', monto: -5 }]),
-  [{ nombre: 'Pluma S.A.', monto: 85_000_000 }]);
-assert.deepEqual(normalizarReporte({ corte: '2026-12-02' }).fijos, FIJOS_INICIALES);
+import { normalizarFijos, sumaFijos } from '../public/js/calc.js';
+assert.deepEqual(normalizarFijos(undefined), []); // los montos están solo en los datos, nunca en el código
+assert.equal(sumaFijos([{ monto: 100 }, { monto: 50 }]), 150);
+assert.deepEqual(normalizarFijos([]), []);
+assert.deepEqual(normalizarFijos([{ nombre: '  Fijo  S.A. ', monto: '50000000.4' }, { nombre: 'Vacío', monto: 0 }, { nombre: 'Neg', monto: -5 }]),
+  [{ nombre: 'Fijo S.A.', monto: 50_000_000 }]);
+assert.deepEqual(normalizarReporte({ corte: '2026-12-02' }).fijos, []);
 assert.deepEqual(normalizarReporte({ corte: '2026-12-02', fijos: [{ nombre: 'X', monto: 10 }] }).fijos, [{ nombre: 'X', monto: 10 }]);
 {
   const base = { corte: '2026-12-15', obj: { may: 1000e6, min: 1000e6, fgl: 500e6, fbt: 500e6 }, real: { may: 400e6, min: 400e6, fgl: 200e6, fbt: 200e6 }, comp: { ant: { may: 1e9, min: 1e9, fgl: 5e8, fbt: 5e8 } } };
   const sin = calcularReporte({ ...base, fijos: [] });
-  const con = calcularReporte({ ...base, fijos: [{ nombre: 'Reciglass', monto: 146e6 }, { nombre: 'Pluma', monto: 85e6 }] });
-  assert.equal(con.total.fijos, 231e6);
+  const con = calcularReporte({ ...base, fijos: [{ nombre: 'Fijo Uno', monto: 100e6 }, { nombre: 'Fijo Dos', monto: 50e6 }] });
+  assert.equal(con.total.fijos, 150e6);
   assert.equal(con.total.objetivo, sin.total.objetivo);
-  assert.equal(con.total.real, sin.total.real + 231e6);
+  assert.equal(con.total.real, sin.total.real + 150e6);
   assert.equal(con.total.ventas, sin.total.real);
-  assert.equal(con.total.proyeccion, sin.total.proyeccion + 231e6); // completos, no se proyectan por días
+  assert.equal(con.total.proyeccion, sin.total.proyeccion + 150e6); // completos, no se proyectan por días
   assert.equal(con.total.proyeccionVentas, sin.total.proyeccion);
-  assert.equal(con.total.avance, (1200e6 + 231e6) / 3000e6);
-  assert.equal(con.total.faltante, 3000e6 - 1431e6);
+  assert.equal(con.total.avance, (1200e6 + 150e6) / 3000e6);
+  assert.equal(con.total.faltante, 3000e6 - 1350e6);
   assert.equal(con.total.promedioDia, sin.total.promedioDia); // promedio por día: solo ventas
   assert.ok(con.total.necesarioDia < sin.total.necesarioDia);
   assert.equal(con.total.varAnt, sin.total.varAnt); // la comparativa con meses anteriores es solo de ventas
   assert.equal(con.baratote.real, sin.baratote.real);
   assert.equal(con.unidades.fgl.real, sin.unidades.fgl.real);
-  // Un reporte viejo de diciembre sin la lista toma los iniciales; uno de noviembre no.
-  assert.equal(calcularReporte(base).total.fijos, 231e6);
-  assert.equal(calcularReporte({ ...base, corte: '2026-11-15' }).total.fijos, 0);
+  assert.equal(calcularReporte(base).total.fijos, 0); // sin la lista no se inventan
 }
 
 console.log('calc: todas las pruebas pasaron');

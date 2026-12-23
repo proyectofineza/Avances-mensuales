@@ -27,7 +27,7 @@ export default handler(async (req) => {
   if (!user.activo) throw new HttpError(403, 'Tu usuario está desactivado. Consultá con el administrador.');
 
   await registrarIngreso(user.ci);
-  return json({ ci: user.ci, nombre: user.nombre, rol: user.rol }, 200, { 'set-cookie': createSessionCookie(user.ci) });
+  return json({ ci: user.ci, nombre: user.nombre, rol: user.rol }, 200, { 'set-cookie': createSessionCookie(user) });
 });
 
 export const config = { path: '/api/login' };

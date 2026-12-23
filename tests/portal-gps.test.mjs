@@ -59,12 +59,13 @@ assert.equal(P.estadoInstalacion({ ...base, equipos: [cel], ubicacion: { ...loca
 
 // ---------- API ----------
 const { setJSON, getJSON } = await import('../netlify/lib/store.mjs');
-const { hashPin, createSessionCookie } = await import('../netlify/lib/auth.mjs');
+const { cookieDe } = await import('./sesion.mjs');
+const { hashPin } = await import('../netlify/lib/auth.mjs');
 const portal = (await import('../netlify/functions/sucursal-portal.mjs')).default;
 const admin = (await import('../netlify/functions/sucursal-admin.mjs')).default;
 
 await setJSON('users', [{ ci: '100', nombre: 'Admin', rol: 'admin', activo: true, ...(await hashPin('1111').then(({ hash, salt }) => ({ pinHash: hash, pinSalt: salt }))) }]);
-const cookieAdmin = createSessionCookie('100').split(';')[0];
+const cookieAdmin = cookieDe('100');
 
 let ip = 0;
 async function llamar(fn, metodo, ruta, { cookie = '', ua = UA_PC, body } = {}) {

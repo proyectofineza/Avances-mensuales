@@ -16,6 +16,10 @@ export const USUARIOS = { admin: { ci: '1234567', pin: '1111' }, comercial: { ci
 const imp = (p) => import(pathToFileURL(path.join(REPO, p)).href);
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
+// Las cabeceras de netlify.toml, para probar las pantallas con las mismas reglas que en producción.
+const CABECERAS = [...fs.readFileSync(path.join(REPO, 'netlify.toml'), 'utf8').matchAll(/^    ([A-Z][\w-]+) = "(.*)"\r?$/gm)].map((m) => [m[1], m[2]]);
+if (CABECERAS.length < 5) throw new Error('No se leyeron las cabeceras de netlify.toml');
+
 function sumarDias(fecha, n) {
   const d = new Date(`${fecha}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -71,8 +75,9 @@ async function sembrar() {
   // Reporte publicado del mes en curso y cierre del mes anterior.
   const obj = { may: 9000e6, min: 6000e6, fgl: 3000e6, fbt: 1500e6 };
   const avance = (Number(corte.slice(8)) / diasDelMes(mes)) * 0.97;
-  const reporte = (c, f) => normalizarReporte({ corte: c, obj, real: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, Math.round(v * f)])) });
-  const publicado = { ...reporte(corte, avance), publicadoEn: new Date().toISOString(), por: 'Admin Prueba' };
+  const FIJOS = [{ nombre: 'Fijo Uno', monto: 100e6 }, { nombre: 'Fijo Dos', monto: 50e6 }];
+  const reporte = (c, f, fijos = []) => normalizarReporte({ corte: c, obj, fijos, real: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, Math.round(v * f)])) });
+  const publicado = { ...reporte(corte, avance, FIJOS), publicadoEn: new Date().toISOString(), por: 'Admin Prueba' };
   const ultimoPrevio = `${previo}-${String(diasDelMes(previo)).padStart(2, '0')}`;
   const cierrePrevio = { ...reporte(ultimoPrevio, 1.02), publicadoEn: `${ultimoPrevio}T22:00:00.000Z`, por: 'Admin Prueba' };
   // Meses cerrados de los dos años anteriores y del año en curso (planilla mensual), para el Comparativo anual.
@@ -140,6 +145,7 @@ export async function arrancarServidor() {
       if (!archivo.startsWith(publico) || !fs.existsSync(archivo) || fs.statSync(archivo).isDirectory()) { res.statusCode = 404; res.end('no'); return; }
       res.setHeader('content-type', TIPOS[path.extname(archivo)] || 'application/octet-stream');
       res.setHeader('cache-control', 'no-store');
+      for (const [k, v] of CABECERAS) res.setHeader(k, v);
       res.end(fs.readFileSync(archivo));
     } catch (err) {
       res.statusCode = 500;

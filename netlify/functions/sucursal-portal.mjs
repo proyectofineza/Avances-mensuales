@@ -124,7 +124,7 @@ export default handler(async (req, context) => {
     const params = new URL(req.url).searchParams;
     // ?ver=SUCURSAL: un usuario del portal interno ve la vista de cualquier sucursal (sin PIN ni equipo).
     const ver = String(params.get('ver') || '').trim().toUpperCase().slice(0, 80);
-    if (ver) await requireUser(req);
+    const interno = ver ? await requireUser(req) : null;
     const { sucursal } = ver ? { sucursal: ver } : await requireSucursal(req);
     const index = (await getJSON('sucursales/index', [])).sort();
     const pedido = params.get('mes');
@@ -147,7 +147,7 @@ export default handler(async (req, context) => {
     const sucursales = ver
       ? [...new Set([...datos.filas.map((f) => f.sucursal), ...(objetivos?.filas || []).map((f) => f.sucursal)])].sort((a, b) => a.localeCompare(b))
       : undefined;
-    return json({ sucursal, mes, meses: index, actualizado: datos.actualizado || null, vista, interna: Boolean(ver), sucursales });
+    return json({ sucursal, mes, meses: index, actualizado: datos.actualizado || null, vista, interna: Boolean(ver), pedidos: !interno || interno.rol !== 'comercial', sucursales });
   }
 
   throw new HttpError(405, 'Método no permitido.');

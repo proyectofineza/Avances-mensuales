@@ -119,7 +119,8 @@ $('ps-salir').addEventListener('click', async () => {
 $('ps-mes').addEventListener('change', () => abrirPortal($('ps-mes').value));
 
 // Secciones: Mis ventas y Pedidos de asistencia (#asistencia en la dirección, para volver directo).
-const seccionActual = () => (location.hash === '#asistencia' ? 'asistencia' : 'ventas');
+let conPedidos = true; // en la vista interna, el comercial ve las ventas pero no los pedidos
+const seccionActual = () => (conPedidos && location.hash === '#asistencia' ? 'asistencia' : 'ventas');
 function mostrarSeccion(s) {
   document.querySelectorAll('[data-ps-seccion]').forEach((b) => {
     b.classList.toggle('active', b.dataset.psSeccion === s);
@@ -172,6 +173,8 @@ async function abrirPortal(mes) {
   }
   $('ps-ingreso').hidden = true;
   $('ps-portal').hidden = false;
+  conPedidos = d.pedidos !== false;
+  $('ps-secciones').hidden = !conPedidos;
   $('ps-nombre').textContent = d.sucursal;
   if (d.interna) {
     document.title = `${d.sucursal} · Vista de sucursal`;
@@ -185,7 +188,7 @@ async function abrirPortal(mes) {
   $('ps-actualizado').textContent = d.actualizado ? `Datos actualizados el ${fmtFechaHora(d.actualizado)}` : '';
   $('ps-contenido').innerHTML = d.vista ? vistaHtml(d.vista) : '<div class="card empty">Todavía no hay ventas cargadas.</div>';
   mostrarSeccion(seccionActual()); // en Mis ventas, los pedidos se cargan aparte para el número de la pestaña
-  if (seccionActual() === 'ventas') cargarTickets($('ps-tickets'), { ver: VER ? verSuc : '' }).then(pintarBadge).catch(() => {});
+  if (conPedidos && seccionActual() === 'ventas') cargarTickets($('ps-tickets'), { ver: VER ? verSuc : '' }).then(pintarBadge).catch(() => {});
 }
 
 function vistaHtml(v) {
