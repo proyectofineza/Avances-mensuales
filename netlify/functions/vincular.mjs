@@ -6,7 +6,8 @@ import { handler, HttpError } from '../lib/auth.mjs';
 import { comprobarClave } from '../lib/credenciales.mjs';
 import { comprobarUsuario } from '../lib/ingreso.mjs';
 import { registrar } from '../lib/registro.mjs';
-import { borrarCookie, crearVinculo, leerVinculo, revocarVinculo } from '../lib/vinculos.mjs';
+import { anotarAcceso } from '../lib/auditoria.mjs';
+import { borrarCookie, crearVinculo, leerVinculo, revisarVinculo, revocarVinculo } from '../lib/vinculos.mjs';
 import { paginaVinculado, paginaVincular } from '../lib/consulta-html.mjs';
 import { pagina } from '../lib/consulta-exportar.mjs';
 
@@ -16,7 +17,9 @@ export default handler(async (req, context) => {
   if (req.method === 'GET') {
     // Lo que venga en la dirección se ignora (ChatGPT agrega ?utm_source=…). No se redirige para sacarlo: Netlify
     // vuelve a sumar los parámetros a la redirección y quedaría en un círculo sin fin.
-    const v = await leerVinculo(req);
+    const { quien: v, rechazo } = await revisarVinculo(req) || {};
+    // El asistente empieza por acá: si su vinculación ya no sirve, se entera la auditoría aunque no abra ninguna consulta.
+    if (rechazo) await anotarAcceso(context, { rechazo }, 'vincular', 401);
     return pagina(v ? paginaVinculado(v) : paginaVincular());
   }
   if (req.method !== 'POST') throw new HttpError(405, 'Método no permitido.');
@@ -41,6 +44,7 @@ export default handler(async (req, context) => {
     return volver(cookie);
   } catch (err) {
     if (!(err instanceof HttpError)) throw err;
+    if (err.rechazo) await anotarAcceso(context, { rechazo: err.rechazo }, 'vincular', err.status);
     return pagina(paginaVincular({ error: err.message }), err.status);
   }
 });

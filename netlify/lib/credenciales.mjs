@@ -1,5 +1,6 @@
 // Credenciales de servicio de solo lectura para la Consulta ejecutiva (asistente del Directorio).
-//   consulta-cred/<id>     → { id, nombre, hash, creado, por, vence, reemplazadaPor }
+//   consulta-cred/<id>     → { id, nombre, hash, creado, por, vence, reemplazadaPor, permiso?, objetivo? }
+//                            permiso 'auditoria': solo ve el estado de la clave `objetivo` (lib/auditoria.mjs), nunca ventas
 //   consulta-revocada/<id> → { fecha, por }  aparte: nada la vuelve a escribir, así renovar o anotar un uso al mismo
 //                            tiempo nunca deshace una revocación
 //   consulta-uso/<id>      → { ultimoUso }
@@ -29,10 +30,11 @@ const huella = (secreto) => crypto.createHash('sha256').update(secreto).digest('
 
 export const estadoCredencial = (c, ahora = Date.now()) => (c.revocado ? 'revocada' : Date.parse(c.vence) <= ahora ? 'vencida' : 'activa');
 
+const permisoDe = (c) => c.permiso || 'consulta';
 const publica = (c, uso) => ({
   id: c.id, nombre: c.nombre, estado: estadoCredencial(c), creado: c.creado, por: c.por, vence: c.vence,
   revocado: c.revocado || null, revocadoPor: c.revocadoPor || null, reemplazadaPor: c.reemplazadaPor || null,
-  ultimoUso: uso?.ultimoUso || null,
+  ultimoUso: uso?.ultimoUso || null, permiso: permisoDe(c), objetivo: c.objetivo || null,
 });
 
 async function todas() {
@@ -53,17 +55,23 @@ const diasValidos = (dias) => {
 };
 
 // → { token, credencial }. El token no se puede volver a ver.
-export async function crearCredencial({ nombre, dias, por, reemplaza = null }) {
+export async function crearCredencial({ nombre, dias, por, reemplaza = null, permiso = 'consulta', objetivo = null }) {
   const limpio = String(nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
   if (limpio.length < 3) throw new HttpError(400, 'Poné un nombre que diga quién la va a usar.');
   const vigencia = diasValidos(dias);
+  if (!['consulta', 'auditoria'].includes(permiso)) throw new HttpError(400, 'Ese permiso no existe.');
+  if (permiso === 'auditoria') {
+    const o = await buscar(objetivo);
+    if (permisoDe(o) !== 'consulta') throw new HttpError(400, 'Elegí una clave de consulta para seguir.');
+    if (!reemplaza && estadoCredencial(o) !== 'activa') throw new HttpError(400, 'Esa clave ya no está activa. Elegí otra.');
+  }
   if ((await todas()).filter((c) => estadoCredencial(c) === 'activa' && c.id !== reemplaza).length >= MAX_ACTIVAS) {
     throw new HttpError(400, `Ya hay ${MAX_ACTIVAS} claves activas. Revocá alguna que no se use.`);
   }
   const id = crypto.randomBytes(8).toString('hex');
   const secreto = crypto.randomBytes(32).toString('base64url');
   const ahora = Date.now();
-  const c = { id, nombre: limpio, hash: huella(secreto), creado: new Date(ahora).toISOString(), por, vence: new Date(ahora + vigencia * DIA).toISOString() };
+  const c = { id, nombre: limpio, hash: huella(secreto), creado: new Date(ahora).toISOString(), por, vence: new Date(ahora + vigencia * DIA).toISOString(), ...(permiso === 'auditoria' ? { permiso, objetivo } : {}) };
   await setJSON(clave(id), c);
   return { token: `fza_${id}_${secreto}`, credencial: publica(c) };
 }
@@ -85,7 +93,7 @@ export async function renovarCredencial(id, { dias, por }) {
   const vieja = await buscar(id);
   if (vieja.revocado) throw new HttpError(400, 'Esa clave está revocada. Creá una nueva.');
   if (vieja.reemplazadaPor) throw new HttpError(409, 'Esa clave ya se renovó. Usá la nueva.');
-  const nueva = await crearCredencial({ nombre: vieja.nombre, dias, por, reemplaza: id });
+  const nueva = await crearCredencial({ nombre: vieja.nombre, dias, por, reemplaza: id, permiso: permisoDe(vieja), objetivo: vieja.objetivo });
   vieja.vence = new Date(Math.min(Date.parse(vieja.vence), Date.now() + HORAS_SOLAPE * 3600e3)).toISOString();
   vieja.reemplazadaPor = nueva.credencial.id;
   const { revocado, revocadoPor, ...guardar } = vieja;
@@ -104,21 +112,35 @@ export async function credencialActiva(id) {
   return c && estadoCredencial(c) === 'activa' ? c : null;
 }
 
+// 'activa', 'vencida' o 'revocada' (también si ya no existe).
+export async function estadoDe(id) { const c = await leer(id); return c ? estadoCredencial(c) : 'revocada'; }
+
+// Una clave y las que la fueron reemplazando al renovarla, de la más vieja a la actual.
+export async function cadena(id) {
+  const l = [];
+  for (let c = /^[a-f0-9]{16}$/.test(String(id)) ? await leer(id) : null; c && !l.some((x) => x.id === c.id); c = c.reemplazadaPor ? await leer(c.reemplazadaPor) : null) l.push(c);
+  return l;
+}
+
 // Credencial válida del encabezado Authorization, o error 401. Mismo mensaje para todos los rechazos.
-export const requireCredencial = (req) => comprobarClave(/^Bearer\s+(\S+)\s*$/i.exec(req.headers.get('authorization') || '')?.[1]);
-export async function comprobarClave(token) {
+// Si el secreto era el correcto, el error lleva `rechazo` para la auditoría: se sabe con seguridad de qué clave es.
+export const requireCredencial = (req, permiso) => comprobarClave(/^Bearer\s+(\S+)\s*$/i.exec(req.headers.get('authorization') || '')?.[1], permiso);
+export async function comprobarClave(token, permiso = 'consulta') {
   const rechazo = new HttpError(401, 'Clave de acceso inválida, vencida o revocada.');
   const m = TOKEN_RE.exec(String(token || '').trim());
   if (!m) throw rechazo;
   const c = await leer(m[1]);
   if (!c) throw rechazo;
   const a = Buffer.from(huella(m[2]), 'hex'), b = Buffer.from(c.hash, 'hex');
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b) || estadoCredencial(c) !== 'activa') throw rechazo;
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw rechazo;
+  const estado = estadoCredencial(c);
+  if (estado !== 'activa') throw Object.assign(rechazo, { rechazo: { id: c.id, motivo: `clave_${estado}` } });
+  if (permisoDe(c) !== permiso) throw Object.assign(new HttpError(403, 'Esa clave no tiene permiso para esto.'), { rechazo: { id: c.id, motivo: 'sin_permiso' } });
   try {
     const uso = await getJSON(`consulta-uso/${c.id}`, {});
     if (!uso.ultimoUso || Date.now() - Date.parse(uso.ultimoUso) >= USO_CADA_MS) {
       await setJSON(`consulta-uso/${c.id}`, { ultimoUso: new Date().toISOString() });
     }
   } catch { /* no poder anotar el uso no impide consultar */ }
-  return { id: c.id, nombre: c.nombre, vence: c.vence };
+  return { id: c.id, nombre: c.nombre, vence: c.vence, ...(c.permiso ? { permiso: c.permiso, objetivo: c.objetivo, creado: c.creado } : {}) };
 }

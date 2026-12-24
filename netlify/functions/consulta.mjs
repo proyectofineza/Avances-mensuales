@@ -14,7 +14,8 @@ import { requireCredencial } from '../lib/credenciales.mjs';
 import { consolidado } from '../lib/consulta.mjs';
 import { MODOS, aExcel, aHtml, aJson, aZip, armar, htmlError, pagina } from '../lib/consulta-exportar.mjs';
 import { paginaConsulta, paginaError } from '../lib/consulta-html.mjs';
-import { leerVinculo } from '../lib/vinculos.mjs';
+import { revisarVinculo } from '../lib/vinculos.mjs';
+import { anotarAcceso } from '../lib/auditoria.mjs';
 import { leerRegistro, registrar } from '../lib/registro.mjs';
 import { leerConfig, todosLosTickets } from '../lib/tickets.mjs';
 import { RUTAS, aCsv, consultaTickets, mesPedido, reglasDe, validarParametros, buscarSucursal } from '../lib/consulta-datos.mjs';
@@ -26,13 +27,25 @@ const SEGURIDAD = { 'x-content-type-options': 'nosniff', vary: 'Authorization, C
 
 // Si viene el encabezado Authorization vale solo esa clave: una clave mala nunca cae en la sesión.
 // Sin él, manda la sesión del portal; si no hay o venció, la vinculación. Una sesión sin permiso (403) no se saltea.
+// Cada resultado queda en `accesos`, para anotarlo en la auditoría cuando se sabe cómo respondió.
+const accesos = new WeakMap();
 async function autorizar(req) {
+  try {
+    const quien = await identificar(req);
+    accesos.set(req, { quien });
+    return quien;
+  } catch (err) {
+    if (err.rechazo) accesos.set(req, { rechazo: err.rechazo });
+    throw err;
+  }
+}
+async function identificar(req) {
   if (req.headers.has('authorization')) return requireCredencial(req);
   try { return await requireUser(req, ['admin', 'lectura']); } catch (err) {
     if (err.status !== 401) throw err;
-    const v = await leerVinculo(req);
-    if (v) return v;
-    throw new HttpError(401, 'Sin autorización. Ingresá al portal, o vinculá este navegador en /vincular.');
+    const v = await revisarVinculo(req);
+    if (v?.quien) return v.quien;
+    throw Object.assign(new HttpError(401, 'Sin autorización. Ingresá al portal, o vinculá este navegador en /vincular.'), { rechazo: v?.rechazo });
   }
 }
 
@@ -104,6 +117,21 @@ async function ver(req, q, context) {
 }
 
 export default handler(async (req, context) => {
+  let http = 500;
+  try {
+    const r = await responder(req, context);
+    http = r.status;
+    return r;
+  } catch (err) {
+    if (err instanceof HttpError) http = err.status;
+    throw err;
+  } finally {
+    // De la dirección se anota solo el nombre de una consulta que existe: nada de lo que haya escrito quien pregunta.
+    const acceso = accesos.get(req), recurso = recursoDe(new URL(req.url), context);
+    if (acceso) await anotarAcceso(context, acceso, !recurso ? 'lista' : Object.hasOwn(TODAS, recurso) || ['exportar', 'ver'].includes(recurso) ? recurso : 'desconocida', http);
+  }
+});
+async function responder(req, context) {
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.searchParams.get('formato')?.trim() !== 'html') return consultar(req, context);
   const recurso = recursoDe(url, context);
@@ -112,7 +140,7 @@ export default handler(async (req, context) => {
     if (!(err instanceof HttpError)) throw err;
     return pagina(paginaError(recurso, q, err.message, err.status), err.status);
   }
-});
+}
 const recursoDe = (url, context) => context?.params?.recurso || url.pathname.replace(/^\/api\/consulta\/?/, '');
 // Sin los vacíos ni los utm_… que ChatGPT agrega a los enlaces.
 const parametrosDe = (url) => Object.fromEntries([...url.searchParams].map(([k, v]) => [k, v.trim()]).filter(([k, v]) => v !== '' && !k.startsWith('utm_')));

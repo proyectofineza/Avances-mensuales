@@ -8,10 +8,11 @@
 // rol o de PIN, la vinculación deja de servir en el acto.
 import crypto from 'node:crypto';
 import { HttpError, leerCookie, marcaPin } from './auth.mjs';
-import { credencialActiva } from './credenciales.mjs';
+import { credencialActiva, estadoDe } from './credenciales.mjs';
 import { getJSON, getUsers, setJSON, store } from './store.mjs';
 
-const COOKIE = '__Host-fza_consulta'; // __Host-: el navegador exige Secure, este dominio exacto y Path=/
+const COOKIES = { consulta: '__Host-fza_consulta', auditoria: '__Host-fza_auditoria' }; // separadas: una no reemplaza a la otra
+// __Host-: el navegador exige Secure, este dominio exacto y Path=/
 export const DIAS_INACTIVA = 60;      // sin usarla este tiempo, vence
 export const DIAS_USUARIO = 90;       // tope con cédula y PIN; con clave, el tope es el vencimiento de la clave
 export const ROLES_VINCULO = ['admin', 'lectura'];
@@ -20,20 +21,20 @@ const VALOR_RE = /^([a-f0-9]{24})\.([A-Za-z0-9_-]{43})$/;
 const huella = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const K = (id) => `consulta-vinculo/${id}`, KU = (id) => `consulta-vinculo-uso/${id}`, KR = (id) => `consulta-vinculo-revocado/${id}`;
 
-const galleta = (valor, segundos) => `${COOKIE}=${valor}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${segundos}`;
-export const borrarCookie = () => galleta('', 0);
+const galleta = (permiso, valor, segundos) => `${COOKIES[permiso]}=${valor}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${segundos}`;
+export const borrarCookie = (permiso = 'consulta') => galleta(permiso, '', 0);
 
 // origen: { credencial } (de comprobarClave) o { usuario } (de comprobarUsuario). → { cookie }
 export async function crearVinculo({ credencial, usuario }) {
   if (usuario && !ROLES_VINCULO.includes(usuario.rol)) throw new HttpError(403, 'Tu usuario no tiene permiso para la Consulta ejecutiva.');
   const id = crypto.randomBytes(12).toString('hex'), secreto = crypto.randomBytes(32).toString('base64url');
-  const ahora = Date.now();
+  const ahora = Date.now(), permiso = credencial?.permiso || 'consulta';
   const limite = credencial ? Date.parse(credencial.vence) : ahora + DIAS_USUARIO * DIA;
   await setJSON(K(id), {
     id, hash: huella(secreto), creado: new Date(ahora).toISOString(), limite: new Date(limite).toISOString(),
-    ...(credencial ? { nombre: credencial.nombre, credencial: credencial.id } : { nombre: usuario.nombre, ci: usuario.ci, marca: marcaPin(usuario) }),
+    ...(credencial ? { nombre: credencial.nombre, credencial: credencial.id, ...(credencial.permiso ? { permiso } : {}) } : { nombre: usuario.nombre, ci: usuario.ci, marca: marcaPin(usuario) }),
   });
-  return { cookie: galleta(`${id}.${secreto}`, Math.max(Math.floor((limite - ahora) / 1000), 1)) };
+  return { cookie: galleta(permiso, `${id}.${secreto}`, Math.max(Math.floor((limite - ahora) / 1000), 1)) };
 }
 
 const venceEl = (v, uso) => Math.min(Date.parse(v.limite), Date.parse(uso?.ultimoUso || v.creado) + DIAS_INACTIVA * DIA);
@@ -55,17 +56,24 @@ async function mirar(id, users) {
 }
 
 // Quién consulta con este navegador, o null. Siempre como solo lectura, aunque se haya vinculado un administrador.
-export async function leerVinculo(req) {
-  const m = VALOR_RE.exec(leerCookie(req, COOKIE) || '');
+export const leerVinculo = async (req) => (await revisarVinculo(req))?.quien || null;
+
+// → { quien } si sirve; { rechazo } si el secreto era correcto pero ya no sirve (para la auditoría); null si no se sabe de quién es.
+export async function revisarVinculo(req, permiso = 'consulta') {
+  const m = VALOR_RE.exec(leerCookie(req, COOKIES[permiso]) || '');
   if (!m) return null;
   const x = await mirar(m[1]);
   if (!x) return null;
   const a = Buffer.from(huella(m[2]), 'hex'), b = Buffer.from(x.v.hash, 'hex');
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b) || x.estado !== 'activa') return null;
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b) || (x.v.permiso || 'consulta') !== permiso) return null;
+  if (x.estado !== 'activa') {
+    const clave = x.v.credencial && x.estado !== 'revocada' ? await estadoDe(x.v.credencial) : 'activa';
+    return { rechazo: { id: x.v.credencial || x.v.id, vinculo: x.v.id, motivo: clave !== 'activa' ? `clave_${clave}` : x.estado === 'sin usuario' ? 'usuario_sin_acceso' : `vinculacion_${x.estado}` } };
+  }
   try {
     if (!x.uso?.ultimoUso || Date.now() - Date.parse(x.uso.ultimoUso) >= USO_CADA_MS) await setJSON(KU(x.v.id), { ultimoUso: new Date().toISOString() });
   } catch { /* no poder anotar el uso no impide consultar */ }
-  return { vinculo: x.v.id, nombre: x.v.nombre, rol: 'lectura', limite: x.v.limite };
+  return { quien: { vinculo: x.v.id, credencial: x.v.credencial || null, nombre: x.v.nombre, rol: 'lectura', limite: x.v.limite } };
 }
 
 export async function revocarVinculo(id, por) {
@@ -79,7 +87,7 @@ const ids = async () => (await store().list({ prefix: 'consulta-vinculo/' })).bl
 export async function listarVinculos() {
   const users = await getUsers();
   return (await Promise.all((await ids()).map((id) => mirar(id, users)))).filter(Boolean)
-    .map(({ v, uso, vence, estado }) => ({ id: v.id, nombre: v.nombre, con: v.credencial ? 'clave' : 'usuario', estado, creado: v.creado, vence: new Date(vence).toISOString(), ultimoUso: uso?.ultimoUso || null }))
+    .map(({ v, uso, vence, estado }) => ({ id: v.id, nombre: v.nombre, con: v.credencial ? 'clave' : 'usuario', credencial: v.credencial || null, permiso: v.permiso || 'consulta', estado, creado: v.creado, vence: new Date(vence).toISOString(), ultimoUso: uso?.ultimoUso || null }))
     .sort((a, b) => b.creado.localeCompare(a.creado));
 }
 

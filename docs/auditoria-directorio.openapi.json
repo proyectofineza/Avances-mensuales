@@ -1,0 +1,461 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Seguimiento de acceso del Directorio · FINEZA",
+    "version": "1.0.0",
+    "description": "Solo lectura. Dice si la clave del Directorio funciona; no da ventas ni secretos. Hace falta una clave con permiso de auditoría."
+  },
+  "servers": [
+    {
+      "url": "https://avance.fineza.com.py"
+    }
+  ],
+  "security": [
+    {
+      "claveAuditoria": []
+    }
+  ],
+  "paths": {
+    "/api/auditoria/directorio": {
+      "get": {
+        "operationId": "estadoClaveDirectorio",
+        "summary": "Estado y actividad de la clave del Directorio",
+        "description": "Avisar solo si diagnostico.alerta es true. Falta de actividad no es rechazo: ver diagnostico.estado.",
+        "responses": {
+          "200": {
+            "description": "Estado actual",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Estado"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin clave, o clave de auditoría inválida, vencida o revocada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "La clave es válida pero no tiene permiso de auditoría",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "La clave seguida ya no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "claveAuditoria": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Clave creada en Consulta ejecutiva → Seguimiento de una clave"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "Acceso": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fecha",
+          "http",
+          "recurso",
+          "via",
+          "vinculacion"
+        ],
+        "properties": {
+          "fecha": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Hora de Paraguay, ISO 8601 con -03:00"
+          },
+          "http": {
+            "type": "integer"
+          },
+          "recurso": {
+            "type": "string",
+            "description": "Nombre de la consulta. Nunca filtros ni preguntas"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "clave",
+              "navegador"
+            ]
+          },
+          "vinculacion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Identificador no secreto del navegador vinculado"
+          }
+        }
+      },
+      "Rechazo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fecha",
+          "http",
+          "recurso",
+          "via",
+          "vinculacion",
+          "motivo"
+        ],
+        "properties": {
+          "fecha": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Hora de Paraguay, ISO 8601 con -03:00"
+          },
+          "http": {
+            "type": "integer"
+          },
+          "recurso": {
+            "type": "string",
+            "description": "Nombre de la consulta. Nunca filtros ni preguntas"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "clave",
+              "navegador"
+            ]
+          },
+          "vinculacion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Identificador no secreto del navegador vinculado"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "clave_vencida",
+              "clave_revocada",
+              "vinculacion_vencida",
+              "vinculacion_revocada",
+              "usuario_sin_acceso"
+            ]
+          }
+        }
+      },
+      "ErrorReciente": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tipo",
+          "fecha",
+          "http",
+          "recurso",
+          "via",
+          "vinculacion"
+        ],
+        "properties": {
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "rechazo",
+              "error_consulta"
+            ],
+            "description": "rechazo: no entró. error_consulta: entró, pero esa consulta respondió con error"
+          },
+          "fecha": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Hora de Paraguay, ISO 8601 con -03:00"
+          },
+          "http": {
+            "type": "integer"
+          },
+          "recurso": {
+            "type": "string",
+            "description": "Nombre de la consulta. Nunca filtros ni preguntas"
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "clave",
+              "navegador"
+            ]
+          },
+          "vinculacion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Identificador no secreto del navegador vinculado"
+          },
+          "motivo": {
+            "type": "string",
+            "enum": [
+              "clave_vencida",
+              "clave_revocada",
+              "vinculacion_vencida",
+              "vinculacion_revocada",
+              "usuario_sin_acceso",
+              "sin_permiso"
+            ]
+          }
+        }
+      },
+      "Estado": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "esquema",
+          "generado",
+          "diagnostico",
+          "clave",
+          "ultima_exitosa",
+          "ultimo_rechazo",
+          "errores_recientes",
+          "vinculaciones",
+          "comprobaciones"
+        ],
+        "properties": {
+          "esquema": {
+            "type": "integer",
+            "const": 1
+          },
+          "generado": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Hora de Paraguay, ISO 8601 con -03:00"
+          },
+          "diagnostico": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "estado",
+              "alerta",
+              "detalle"
+            ],
+            "properties": {
+              "estado": {
+                "type": "string",
+                "enum": [
+                  "en_orden",
+                  "sin_actividad",
+                  "sin_comprobaciones",
+                  "acceso_rechazado",
+                  "clave_no_vigente"
+                ],
+                "description": "en_orden: el último acceso fue aceptado. sin_actividad: nadie consultó todavía, no es falla. sin_comprobaciones: 2 o más horas de control seguidas sin consultas, sin rechazo registrado. acceso_rechazado: el último intento fue negado. clave_no_vigente: vencida o revocada"
+              },
+              "alerta": {
+                "type": "boolean"
+              },
+              "detalle": {
+                "type": "string"
+              }
+            }
+          },
+          "clave": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "nombre",
+              "estado",
+              "creada",
+              "vence",
+              "revocada",
+              "renovaciones"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Identificador no secreto"
+              },
+              "nombre": {
+                "type": "string"
+              },
+              "estado": {
+                "type": "string",
+                "enum": [
+                  "activa",
+                  "vencida",
+                  "revocada"
+                ]
+              },
+              "creada": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Hora de Paraguay, ISO 8601 con -03:00"
+              },
+              "vence": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Hora de Paraguay, ISO 8601 con -03:00"
+              },
+              "revocada": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Hora de Paraguay, ISO 8601 con -03:00"
+              },
+              "renovaciones": {
+                "type": "integer",
+                "description": "Cuántas veces se renovó. El seguimiento pasa solo a la clave nueva"
+              }
+            }
+          },
+          "ultima_exitosa": {
+            "description": "Última consulta aceptada. null: ninguna registrada",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Acceso"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ultimo_rechazo": {
+            "description": "Último acceso negado que se puede atribuir con seguridad. null: ninguno registrado",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Rechazo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errores_recientes": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/ErrorReciente"
+            }
+          },
+          "vinculaciones": {
+            "type": "array",
+            "description": "Navegadores vinculados con esta clave",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "estado",
+                "creada",
+                "vence"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "estado": {
+                  "type": "string",
+                  "enum": [
+                    "activa",
+                    "vencida",
+                    "revocada",
+                    "sin_clave"
+                  ]
+                },
+                "creada": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Hora de Paraguay, ISO 8601 con -03:00"
+                },
+                "vence": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Hora de Paraguay, ISO 8601 con -03:00"
+                }
+              }
+            }
+          },
+          "comprobaciones": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "frecuencia_minutos",
+              "desde",
+              "hasta",
+              "zona",
+              "seguimiento_desde",
+              "ultimo_contacto",
+              "omitidas_consecutivas",
+              "alerta_desde"
+            ],
+            "properties": {
+              "frecuencia_minutos": {
+                "type": "integer"
+              },
+              "desde": {
+                "type": "string"
+              },
+              "hasta": {
+                "type": "string"
+              },
+              "zona": {
+                "type": "string"
+              },
+              "seguimiento_desde": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Hora de Paraguay, ISO 8601 con -03:00"
+              },
+              "ultimo_contacto": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Hora de Paraguay, ISO 8601 con -03:00"
+              },
+              "omitidas_consecutivas": {
+                "type": "integer",
+                "description": "Horas de control terminadas sin ningún intento desde el último contacto"
+              },
+              "alerta_desde": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

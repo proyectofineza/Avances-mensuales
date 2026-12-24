@@ -55,6 +55,31 @@ Para un asistente que no usa acciones ni encabezados sino un navegador: se vincu
 
 Conviene una clave por persona: así se corta una sin tocar las demás y el registro dice quién consultó. Quien tenga acceso a ese asistente ve estos datos.
 
+## Seguimiento de acceso (auditoría)
+
+En **Consulta ejecutiva → Actividad por clave**, el administrador ve de cada clave la última consulta exitosa, el último rechazo y los errores recientes, con código HTTP y hora de Paraguay. Los navegadores vinculados cuentan en la clave con la que se vincularon.
+
+Se anota la clave, la hora, el código y el nombre de la consulta. Nunca claves, cookies, filtros ni preguntas. Rechazos y errores se guardan 90 días.
+
+**Qué no se puede atribuir:** un intento con la clave mal escrita, o un navegador que perdió la cookie, no dice de quién es. No se anota a nombre de nadie, y en el seguimiento se ve como comprobaciones omitidas.
+
+### Permiso para Kipi
+
+1. **Consulta ejecutiva → Seguimiento de una clave**: elegí la clave «Directorio» y tocá **Crear clave de auditoría**. Solo un administrador puede hacerlo.
+2. Kipi la usa como `Authorization: Bearer`, o vincula su navegador una vez en `https://avance.fineza.com.py/auditoria`.
+
+`GET https://avance.fineza.com.py/api/auditoria/directorio` (contrato: [auditoria-directorio.openapi.json](auditoria-directorio.openapi.json); `?formato=html` para verlo como página). Esa clave ve solo el estado de la clave elegida: con `/api/consulta` responde 403, igual que una clave común en esta ruta. Si se renueva la clave del Directorio, el seguimiento pasa solo a la nueva; si se crea otra distinta, hay que crear otra clave de auditoría.
+
+| `diagnostico.estado` | Alerta | Qué pasó |
+|---|---|---|
+| `en_orden` | no | El último acceso fue aceptado |
+| `sin_actividad` | no | Nadie consultó desde que empezó el seguimiento |
+| `sin_comprobaciones` | sí | Dos o más horas de control seguidas (una por hora, de 08:00 a 22:00) sin ningún intento, y sin rechazo registrado |
+| `acceso_rechazado` | sí | El último intento, con la clave correcta, fue negado: ver `ultimo_rechazo.motivo` |
+| `clave_no_vigente` | sí | La clave venció o se revocó, aunque nadie la haya usado |
+
+Cualquier consulta del Directorio cuenta como comprobación, no solo la automática. Una hora cuenta como omitida recién cuando termina.
+
 ## Exportar todo junto o verlo en una página
 
 En **Consulta ejecutiva**, arriba:

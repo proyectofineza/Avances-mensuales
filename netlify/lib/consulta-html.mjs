@@ -75,3 +75,18 @@ export function paginaVinculado(v) {
     <h2>Cómo leer los datos</h2><ul><li>Decir siempre la fecha de corte. Minorista puede ir un día atrás.</li><li>Los ingresos fijos no son ventas: ya están sumados una sola vez en los totales que lo dicen.</li><li>Una venta «parcial» no se compara con un mes completo: usar la proyección.</li><li>«Sucursales en alerta» son las de alertas-portal; las de alertas son analíticas.</li><li>${SEPARADOR}</li></ul>
     <form method="post" action="/vincular"><h2>Desvincular</h2><p>Este navegador deja de tener acceso en el acto.</p><input type="hidden" name="con" value="salir"><button class="sec">Desvincular este navegador</button></form>`);
 }
+
+// ---------- Auditoría de la clave Directorio (/auditoria) ----------
+
+export const paginaVincularAuditoria = ({ error = '' } = {}) => documento('Seguimiento de acceso · FINEZA', `<h1>Seguimiento de acceso del Directorio</h1>
+    <p>Autoriza a este navegador a ver si la clave del Directorio funciona. No muestra ventas ni claves, y no cambia nada.</p>
+    ${error ? `<p class="mal" role="alert">${esc(error)}</p>` : ''}
+    <form method="post" action="/auditoria"><h2>Vincular</h2><p>Hace falta una clave con permiso de auditoría. La crea el administrador en Consulta ejecutiva → Seguimiento de una clave.</p><input type="hidden" name="con" value="clave"><div class="f"><div><label for="clave">Clave de auditoría</label><input id="clave" name="clave" type="password" required autocomplete="off" spellcheck="false"></div></div><button>Vincular</button></form>
+    <p>Escribí la clave vos mismo en este formulario. No la pases por el chat.</p>`);
+export const paginaAuditoria = (x) => {
+  const { diagnostico: d, ...resto } = x;
+  return documento('Seguimiento de acceso · FINEZA', `<h1>Seguimiento de acceso del Directorio</h1>
+    <p class="${d.alerta ? 'mal' : 'bien'}" role="status"><b>${esc(d.estado)}</b> · alerta: ${d.alerta ? 'sí' : 'no'}. ${esc(d.detalle)}</p>
+    <p>Horas de Paraguay. «—» es sin dato. <a href="/api/auditoria/directorio">Ver en JSON</a></p>${bloque('auditoria', null, resto, 1)}
+    <form method="post" action="/auditoria"><h2>Desvincular</h2><p>Este navegador deja de ver el seguimiento en el acto.</p><input type="hidden" name="con" value="salir"><button class="sec">Desvincular este navegador</button></form>`);
+};

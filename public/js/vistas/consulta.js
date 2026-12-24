@@ -248,10 +248,13 @@ function ticketsHtml(r) {
 // ---------- Administración: claves del asistente y reglas operativas ----------
 
 let claves = [], vinculaciones = [], registro = [];
+const MOTIVO = { clave_vencida: 'clave vencida', clave_revocada: 'clave revocada', vinculacion_vencida: 'vinculación vencida', vinculacion_revocada: 'navegador desvinculado', usuario_sin_acceso: 'usuario sin acceso', sin_permiso: 'sin permiso para eso' };
+const evento = (e, vacio = 'Sin registro') => (e ? `${fmtFechaHora(e.fecha)}<br><span class="muted small">HTTP ${esc(e.http)} · ${esc(e.recurso)}${e.motivo ? ` · ${esc(MOTIVO[e.motivo] || e.motivo)}` : ''} · ${e.via === 'navegador' ? 'navegador vinculado' : 'clave directa'}</span>` : vacio);
 const ESTADO_VINCULO = { activa: 'activo', vencida: 'vencido', revocada: 'desvinculado', 'sin clave': 'clave vencida o revocada', 'sin usuario': 'usuario sin acceso' };
 async function pintarAdmin() {
   try { const [a, b] = await Promise.all([API.getClaves(), API.getRegistroConsulta().catch(() => ({ registro: [] }))]); claves = a.claves; vinculaciones = a.vinculaciones; registro = b.registro; } catch (err) { handleError(err, $('ce-msg')); return; }
   const est = { activa: 'ok', vencida: 'warn', revocada: 'off' };
+  const seguibles = claves.filter((x) => x.permiso === 'consulta' && x.estado === 'activa' && !x.reemplazadaPor);
   const rg = opciones.reglas;
   const uns = opciones.unidades.filter((u) => ['may', 'min', 'fgl', 'fbt'].includes(u.id));
   $('ce-admin').innerHTML = `
@@ -263,12 +266,24 @@ async function pintarAdmin() {
         <div><label for="ce-clave-dias">Vence en</label><select id="ce-clave-dias"><option value="30">30 días</option><option value="90" selected>90 días</option><option value="180">180 días</option><option value="365">1 año</option></select></div>
         <div><button class="btn btn-primary" type="submit">Crear clave</button></div></form>
       <div class="alert form-msg" id="ce-clave-msg" hidden></div>
-      ${tabla('Claves de acceso', [['Nombre', (x) => esc(x.nombre)], ['Estado', (x) => `<span class="chip ${est[x.estado]}">${esc(x.estado)}</span>`], ['Creada', (x) => `${fmtFechaHora(x.creado)} por ${esc(x.por)}`], ['Vence', (x) => fmtFechaHora(x.vence)], ['Último uso', (x) => fmtFechaHora(x.ultimoUso) || 'Sin usar'],
+      ${tabla('Claves de acceso', [['Nombre', (x) => `${esc(x.nombre)}${x.permiso === 'auditoria' ? ' <span class="chip off">Auditoría</span>' : ''}`], ['Estado', (x) => `<span class="chip ${est[x.estado]}">${esc(x.estado)}</span>`], ['Creada', (x) => `${fmtFechaHora(x.creado)} por ${esc(x.por)}`], ['Vence', (x) => fmtFechaHora(x.vence)], ['Último uso', (x) => fmtFechaHora(x.ultimoUso) || 'Sin usar'],
         ['Acciones', (x) => (x.estado === 'revocada' ? '' : `${x.reemplazadaPor ? '' : `<button class="btn btn-sm" type="button" data-ce-clave="renovar" data-id="${esc(x.id)}">Renovar</button> `}<button class="btn btn-sm btn-danger" type="button" data-ce-clave="revocar" data-id="${esc(x.id)}">Revocar</button>`)]], claves, 'Todavía no hay claves.')}
       <h3 style="margin-top:20px">Navegadores vinculados</h3>
       <p class="muted small">Para asistentes que consultan con su propio navegador. Se vinculan una sola vez en <a href="/vincular" target="_blank" rel="noopener">${esc(location.host)}/vincular</a>. Si revocás la clave con la que se vincularon, también dejan de tener acceso.</p>
       ${tabla('Navegadores vinculados', [['Nombre', (x) => esc(x.nombre)], ['Con', (x) => (x.con === 'clave' ? 'Clave' : 'Usuario')], ['Estado', (x) => `<span class="chip ${x.estado === 'activa' ? 'ok' : 'off'}">${esc(ESTADO_VINCULO[x.estado])}</span>`], ['Vinculado', (x) => fmtFechaHora(x.creado)], ['Vence', (x) => fmtFechaHora(x.vence)], ['Último uso', (x) => fmtFechaHora(x.ultimoUso) || 'Sin usar'],
         ['Acciones', (x) => (x.estado === 'activa' ? `<button class="btn btn-sm btn-danger" type="button" data-ce-clave="desvincular" data-id="${esc(x.id)}">Desvincular</button>` : '')]], vinculaciones, 'Todavía no hay navegadores vinculados.')}
+    </section>
+    <section class="card" id="ce-actividad" aria-labelledby="ce-actividad-t">
+      <div class="card-head"><div><h2 id="ce-actividad-t">Actividad por clave</h2><p class="muted small">Incluye los navegadores vinculados con cada clave. Hora de Paraguay. «Sin registro» quiere decir que nadie consultó desde que existe esta auditoría, no que la clave falle. Un intento con una clave mal escrita no se puede atribuir a nadie y no aparece.</p></div></div>
+      ${tabla('Actividad por clave', [['Clave', (x) => `${esc(x.nombre)}<br><span class="muted small">${esc(x.id)}</span>`], ['Estado', (x) => `<span class="chip ${x.con ? (x.estado === 'activa' ? 'ok' : 'off') : est[x.estado]}">${esc(x.con ? ESTADO_VINCULO[x.estado] : x.estado)}</span>`],
+        ['Última consulta exitosa', (x) => evento(x.actividad.ultima_exitosa)], ['Último rechazo', (x) => evento(x.actividad.ultimo_rechazo, 'Ninguno')],
+        ['Errores recientes', (x) => (x.actividad.errores_recientes.length ? `<details><summary>${x.actividad.errores_recientes.length === 5 ? 'Últimos 5' : x.actividad.errores_recientes.length}</summary><ul>${x.actividad.errores_recientes.map((e) => `<li>${evento(e)}</li>`).join('')}</ul></details>` : 'Ninguno')]],
+        [...claves, ...vinculaciones.filter((v) => v.con === 'usuario')], 'Todavía no hay claves.')}
+      <h3 style="margin-top:20px">Seguimiento de una clave</h3>
+      <p class="muted small">Crea una clave que solo permite ver si otra funciona: no muestra ventas ni secretos. Se usa en <a href="/auditoria" target="_blank" rel="noopener">${esc(location.host)}/auditoria</a>.</p>
+      <form class="ce-filtros" id="ce-seg-form"><div><label for="ce-seg-nombre">Para quién es</label><input id="ce-seg-nombre" maxlength="40" value="Kipi" autocomplete="off"></div>
+        <div><label for="ce-seg-clave">Clave a seguir</label><select id="ce-seg-clave" required><option value="">Elegí una</option>${seguibles.map((x) => `<option value="${esc(x.id)}">${esc(x.nombre)}</option>`).join('')}</select></div>
+        <div><button class="btn" type="submit"${seguibles.length ? '' : ' disabled'}>Crear clave de auditoría</button></div></form>
     </section>
     <section class="card" aria-labelledby="ce-reglas-t">
       <div class="card-head"><div><h2 id="ce-reglas-t">Días operativos</h2><p class="muted small">Sirven para avisar cuando los días del portal no coinciden. No cambian la proyección: los feriados de Fineglass que sí la cambian se cargan en Cargar ventas.</p></div></div>
@@ -296,6 +311,7 @@ async function guardarReglas(reglas, texto) {
 async function onAdminSubmit(e) {
   e.preventDefault();
   if (e.target.id === 'ce-clave-form') return accionClave({ accion: 'crear', nombre: $('ce-clave-nombre').value, dias: Number($('ce-clave-dias').value) }, 'Clave creada.');
+  if (e.target.id === 'ce-seg-form') return accionClave({ accion: 'crear-auditoria', nombre: $('ce-seg-nombre').value, objetivo: $('ce-seg-clave').value, dias: 180 }, 'Clave de auditoría creada. Vence en 180 días.');
   const fgl = { desde: $('ce-fgl-desde').value, hasta: $('ce-fgl-hasta').value };
   if (!(fgl.desde < fgl.hasta)) return showMsg($('ce-reglas-msg'), 'La hora de cierre tiene que ser después de la apertura.', false);
   if (e.submitter?.value !== 'cierre') return guardarReglas({ ...opciones.reglas, fgl }, 'Horario guardado.');
@@ -313,6 +329,7 @@ async function accionClave(datos, texto) {
     if (r.token) claveNueva = r.token;
     await pintarAdmin();
     showMsg($('ce-clave-msg'), texto, true);
+    if (r.token) $('ce-claves-t').scrollIntoView({ block: 'start' }); // que se vea la clave nueva
   } catch (err) { handleError(err, $('ce-clave-msg')); } finally { trabar(false); }
 }
 

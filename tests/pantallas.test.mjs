@@ -595,6 +595,27 @@ try {
     await adm.ir(`${servidor.url}/app.html#consulta`);
     adm.errores.length = 0;
   });
+  await prueba(adm, 'admin · actividad por clave y clave de auditoría', async () => {
+    await irA(adm, '#consulta');
+    await adm.eval(`(() => { document.getElementById('ce-clave-nombre').value = 'Directorio'; document.querySelector('#ce-clave-form button').click(); })()`);
+    await adm.quieta();
+    const pedir = (clave, ruta) => fetch(`${servidor.url}${ruta}`, { headers: { authorization: `Bearer ${clave}` } }).then(async (r) => ({ status: r.status, texto: await r.text() }));
+    const directorio = await textoDe(adm, '#ce-clave-valor');
+    assert.equal((await pedir(directorio, '/api/consulta/cierre')).status, 200);
+    await adm.eval(`(() => { const s = document.getElementById('ce-seg-clave'); s.value = [...s.options].find((o) => o.textContent === 'Directorio').value; document.querySelector('#ce-seg-form button').click(); })()`);
+    await adm.quieta();
+    assert.match(await textoDe(adm, '#ce-clave-msg'), /Clave de auditoría creada/);
+    const kipi = await textoDe(adm, '#ce-clave-valor');
+    const r = await pedir(kipi, '/api/auditoria/directorio');
+    assert.equal(r.status, 200);
+    assert.equal(JSON.parse(r.texto).ultima_exitosa.recurso, 'cierre');
+    assert.equal((await pedir(kipi, '/api/consulta/cierre')).status, 403);
+    const t = await textoDe(adm, '#ce-actividad');
+    assert.match(t, /Directorio[\s\S]*HTTP 200 · cierre · clave directa/);
+    assert.match(t, /Último rechazo|ÚLTIMO RECHAZO/);
+    for (const [w, h] of [[390, 800], [1366, 900]]) { await adm.tamano(w, h); assert.ok(await anchoSobra(adm) <= 1, `se sale de ancho en ${w}`); }
+    if (process.env.FOTO) (await import('node:fs')).writeFileSync(process.env.FOTO, Buffer.from((await adm.cmd('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { ...JSON.parse(await adm.eval(`JSON.stringify((({ x, y, width, height }) => ({ x: x + scrollX, y: y + scrollY, width, height }))(document.getElementById('ce-actividad').getBoundingClientRect()))`)), scale: 1 } })).data, 'base64'));
+  });
   await prueba(adm, 'admin · feriados de Fineglass en Cargar ventas', async () => {
     await irA(adm, '#ventas');
     const poner = (f) => adm.eval(`(() => { const x = document.getElementById('corte'); x.value = '${f}'; x.dispatchEvent(new Event('change', { bubbles: true })); })()`);
